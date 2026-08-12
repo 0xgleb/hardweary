@@ -48,7 +48,12 @@ name = "gpu"
 harness = false
 
 [lints.rust]
-unsafe_code = "forbid"
+# `deny` rather than `forbid` for exactly one reason: CubeCL binds GPU buffers
+# through `ArrayArg::from_raw_parts`, which is unsafe because it asserts a
+# handle's element count, and `forbid` cannot be relaxed at a call site. The
+# single scoped exception lives in `compute::smoke_test`. Any other `unsafe`
+# in this crate is a mistake.
+unsafe_code = "deny"
 
 [lints.clippy]
 # Zero tolerance for panics in non-test code

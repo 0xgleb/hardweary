@@ -50,14 +50,29 @@ pub fn run<R: Runtime>(
     let right_input_handle = client.create_from_slice(f32::as_bytes(rhs));
     let output_handle = client.empty(output_size_in_bytes);
 
-    elementwise_add::launch::<f32, R>(
-        &client,
-        CubeCount::Static(thread_count.div_ceil(CUBE_DIMENSION), 1, 1),
-        CubeDim::new_1d(CUBE_DIMENSION),
-        ArrayArg::from_raw_parts(left_input_handle, element_count),
-        ArrayArg::from_raw_parts(right_input_handle, element_count),
-        ArrayArg::from_raw_parts(output_handle.clone(), element_count),
-    );
+    // `ArrayArg::from_raw_parts` is unsafe because it asserts that the handle
+    // really does address `element_count` elements of the kernel's element
+    // type; CubeCL cannot check that for us. Every handle below was created
+    // immediately above from a slice of exactly `element_count` `f32`s, or
+    // allocated as `element_count * size_of::<f32>()` bytes, so the claim
+    // holds. The kernel itself is launched through the checked `launch`
+    // rather than `launch_unchecked`, so the indexing inside it is still
+    // bounds-guarded.
+    //
+    // This is the only `unsafe` in the crate, which is why the lint is `deny`
+    // at the crate root rather than `forbid`: CubeCL's handle-binding API
+    // cannot be reached without it.
+    #[allow(unsafe_code)]
+    unsafe {
+        elementwise_add::launch::<f32, R>(
+            &client,
+            CubeCount::Static(thread_count.div_ceil(CUBE_DIMENSION), 1, 1),
+            CubeDim::new_1d(CUBE_DIMENSION),
+            ArrayArg::from_raw_parts(left_input_handle, element_count),
+            ArrayArg::from_raw_parts(right_input_handle, element_count),
+            ArrayArg::from_raw_parts(output_handle.clone(), element_count),
+        );
+    }
 
     let output_bytes = client
         .read_one(output_handle)
