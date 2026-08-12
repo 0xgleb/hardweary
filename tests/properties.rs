@@ -1,0 +1,294 @@
+//! Property tests: the facts that are supposed to hold for every contract and
+//! every market, rather than for three hand-picked numbers.
+//!
+//! # Which of these pass today
+//!
+//! One does. `generated_inputs_satisfy_their_domain_invariants` exercises only
+//! `testing::strategies` and the domain constructors, both of which are
+//! implemented, and it is not `#[ignore]`d -- it is the proof that the property
+//! harness itself works, so that an empty run cannot be mistaken for a passing
+//! one.
+//!
+//! Everything else is `#[ignore]`d with a reason naming the function that has
+//! to exist first. Removing the `#[ignore]` is part of implementing that
+//! function, not a follow-up chore.
+//!
+//! # Determinism and persisted failures
+//!
+//! Every block below runs under a fixed `rng_seed`, so two runs on the same
+//! commit generate the same inputs. `PROPTEST_RNG_SEED` in the environment
+//! overrides it, which is the intended escape hatch for widening the search
+//! deliberately -- if it is set in CI, the suite is no longer reproducible.
+//!
+//! When a property does fail, proptest writes the shrunk counterexample to
+//! `proptest-regressions/properties.txt` next to this file. **Commit that
+//! file.** It is a regression test that costs nothing to keep and replays the
+//! exact input that broke, seed or no seed. Deleting it throws away the only
+//! record of a bug that has already been found once.
+
+use hardweary::domain::{
+    DomainError, EuropeanOption, ExerciseStyle, MarketState, OptionKind, RiskFreeRate, Spot,
+    Strike, TimeToExpiry, Volatility, discount_factor,
+};
+use hardweary::models::black_scholes;
+use hardweary::testing::strategies;
+use hardweary::testing::tolerance::Tolerance;
+use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
+
+/// The seed every property block runs under.
+const SEED: u64 = 20_240_101;
+
+/// How many cases the default profile runs. Raise it with `PROPTEST_CASES` for
+/// a deeper sweep rather than editing this number for a one-off run.
+const CASES: u32 = 256;
+
+proptest! {
+    #![proptest_config(deterministic_config())]
+
+    /// The one property in this file that passes today.
+    ///
+    /// It asserts that every value the generators emit survives a round trip
+    /// through the constructor that validates it. That is deliberately close to
+    /// tautological -- the strategies are built from those constructors -- and
+    /// it is still worth having, because it fails loudly if a generator is ever
+    /// rewritten to build a domain value by some other route.
+    #[test]
+    fn generated_inputs_satisfy_their_domain_invariants(
+        (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
+    ) {
+        prop_assert!(Spot::new(market.spot().get()).is_ok());
+        prop_assert!(Volatility::new(market.volatility().get()).is_ok());
+        prop_assert!(RiskFreeRate::new(market.risk_free_rate().get()).is_ok());
+        prop_assert!(Strike::new(option.strike().get()).is_ok());
+        prop_assert!(TimeToExpiry::new(option.time_to_expiry().get()).is_ok());
+        prop_assert_eq!(option.exercise_style(), ExerciseStyle::European);
+    }
+
+    /// The holder of an option is never obliged to exercise, so its value has a
+    /// floor of zero.
+    ///
+    /// The `Price` newtype already forbids a negative value, so what this
+    /// property really guards is the path by which the model constructs its
+    /// result: an implementation that computed a negative number and forced it
+    /// through a panicking constructor would fail here rather than in
+    /// production.
+    #[test]
+    #[ignore = "needs models::black_scholes::price"]
+    fn call_price_is_never_negative(
+        (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
+    ) {
+        let price = black_scholes::price(&as_call(&option), &market);
+        prop_assert!(price.get() >= 0.0, "a call was worth {price:?}");
+    }
+
+    #[test]
+    #[ignore = "needs models::black_scholes::price"]
+    fn put_price_is_never_negative(
+        (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
+    ) {
+        let price = black_scholes::price(&as_put(&option), &market);
+        prop_assert!(price.get() >= 0.0, "a put was worth {price:?}");
+    }
+
+    /// A call can never be worth more than the asset it lets you buy: owning
+    /// the underlying outright dominates the right to buy it.
+    #[test]
+    #[ignore = "needs models::black_scholes::price"]
+    fn call_price_never_exceeds_spot(
+        (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
+    ) {
+        let price = black_scholes::price(&as_call(&option), &market);
+        prop_assert!(
+            price.get() <= market.spot().get(),
+            "a call worth {price:?} exceeded a spot of {spot:?}",
+            spot = market.spot()
+        );
+    }
+
+    /// A call gets more valuable as the underlying rises. Non-strict, because
+    /// far enough out of the money the price is zero on both sides.
+    #[test]
+    #[ignore = "needs models::black_scholes::price"]
+    fn call_price_is_nondecreasing_in_spot(
+        (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
+        other_spot in strategies::spot(&strategies::InputRanges::default()),
+    ) {
+        let call = as_call(&option);
+        let (lower, higher) = order_by_spot(market, other_spot);
+        let lower_price = black_scholes::price(&call, &lower);
+        let higher_price = black_scholes::price(&call, &higher);
+        prop_assert!(
+            higher_price.get() >= lower_price.get(),
+            "a call fell from {lower_price:?} to {higher_price:?} as the spot rose"
+        );
+    }
+
+    /// The mirror image: a put gets less valuable as the underlying rises.
+    #[test]
+    #[ignore = "needs models::black_scholes::price"]
+    fn put_price_is_nonincreasing_in_spot(
+        (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
+        other_spot in strategies::spot(&strategies::InputRanges::default()),
+    ) {
+        let put = as_put(&option);
+        let (lower, higher) = order_by_spot(market, other_spot);
+        let lower_price = black_scholes::price(&put, &lower);
+        let higher_price = black_scholes::price(&put, &higher);
+        prop_assert!(
+            higher_price.get() <= lower_price.get(),
+            "a put rose from {lower_price:?} to {higher_price:?} as the spot rose"
+        );
+    }
+
+    /// More uncertainty is worth more to the holder of either kind, because the
+    /// downside is already capped at losing the premium.
+    #[test]
+    #[ignore = "needs models::black_scholes::price"]
+    fn call_price_is_nondecreasing_in_volatility(
+        (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
+        other_volatility in strategies::volatility(&strategies::InputRanges::default()),
+    ) {
+        let call = as_call(&option);
+        let (calmer, wilder) = order_by_volatility(market, other_volatility);
+        let calmer_price = black_scholes::price(&call, &calmer);
+        let wilder_price = black_scholes::price(&call, &wilder);
+        prop_assert!(
+            wilder_price.get() >= calmer_price.get(),
+            "a call fell from {calmer_price:?} to {wilder_price:?} as volatility rose"
+        );
+    }
+
+    #[test]
+    #[ignore = "needs models::black_scholes::price"]
+    fn put_price_is_nondecreasing_in_volatility(
+        (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
+        other_volatility in strategies::volatility(&strategies::InputRanges::default()),
+    ) {
+        let put = as_put(&option);
+        let (calmer, wilder) = order_by_volatility(market, other_volatility);
+        let calmer_price = black_scholes::price(&put, &calmer);
+        let wilder_price = black_scholes::price(&put, &wilder);
+        prop_assert!(
+            wilder_price.get() >= calmer_price.get(),
+            "a put fell from {calmer_price:?} to {wilder_price:?} as volatility rose"
+        );
+    }
+
+    /// With no time left there is no optionality: the price is the payoff.
+    ///
+    /// This is the identity that ties the analytic model to the function every
+    /// Monte Carlo path is averaged over, so a disagreement here means one of
+    /// the two is wrong about what the contract is.
+    #[test]
+    #[ignore = "needs models::black_scholes::price and EuropeanOption::payoff"]
+    fn price_at_expiry_equals_intrinsic_payoff(
+        (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
+    ) {
+        let expiring = expiring_now(&option).expect("zero is a legal time to expiry");
+        let price = black_scholes::price(&expiring, &market);
+        let payoff = expiring.payoff(market.spot());
+        let tolerance = Tolerance::Absolute(intrinsic_budget(&market));
+        prop_assert!(
+            tolerance.matches(price.get(), payoff.get()),
+            "{description}",
+            description = tolerance.describe_mismatch(price.get(), payoff.get())
+        );
+    }
+
+    /// Buying a call and selling a put at the same strike replicates a forward,
+    /// so the two prices are linked by a no-arbitrage relation that holds to
+    /// machine precision and not merely approximately.
+    ///
+    /// The tolerance is absolute rather than relative because both sides
+    /// legitimately cancel to near zero at the money, where a relative budget
+    /// would silently demand exactness.
+    #[test]
+    #[ignore = "needs models::black_scholes::price and domain::discount_factor"]
+    fn put_call_parity_holds(
+        (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
+    ) {
+        let call_price = black_scholes::price(&as_call(&option), &market);
+        let put_price = black_scholes::price(&as_put(&option), &market);
+        let discount = discount_factor(market.risk_free_rate(), option.time_to_expiry());
+
+        let option_gap = call_price.get() - put_price.get();
+        let forward_gap = option.strike().get().mul_add(-discount.get(), market.spot().get());
+
+        let tolerance = Tolerance::Absolute(intrinsic_budget(&market));
+        prop_assert!(
+            tolerance.matches(option_gap, forward_gap),
+            "{description}",
+            description = tolerance.describe_mismatch(option_gap, forward_gap)
+        );
+    }
+}
+
+/// The proptest configuration every block in this file shares.
+///
+/// A fixed seed is what separates a property test from a lottery: without one,
+/// a failure that appears in CI cannot be reproduced locally, and a property
+/// that is broken for one input in a thousand passes most of the time.
+fn deterministic_config() -> ProptestConfig {
+    ProptestConfig {
+        cases: CASES,
+        rng_seed: RngSeed::Fixed(SEED),
+        ..ProptestConfig::default()
+    }
+}
+
+/// The same contract as a call, so that a kind-specific property can quantify
+/// over every generated strike and expiry rather than over half of them.
+fn as_call(option: &EuropeanOption) -> EuropeanOption {
+    EuropeanOption::new(OptionKind::Call, option.strike(), option.time_to_expiry())
+}
+
+/// The same contract as a put.
+fn as_put(option: &EuropeanOption) -> EuropeanOption {
+    EuropeanOption::new(OptionKind::Put, option.strike(), option.time_to_expiry())
+}
+
+/// The same contract with no time left.
+fn expiring_now(option: &EuropeanOption) -> Result<EuropeanOption, DomainError> {
+    Ok(EuropeanOption::new(
+        option.kind(),
+        option.strike(),
+        TimeToExpiry::new(0.0)?,
+    ))
+}
+
+/// The market and a copy of it at `other_spot`, returned lower spot first.
+///
+/// Ordering the pair here rather than in each property is what lets a
+/// monotonicity assertion read as one inequality instead of a branch.
+fn order_by_spot(market: MarketState, other_spot: Spot) -> (MarketState, MarketState) {
+    let other = MarketState::new(other_spot, market.volatility(), market.risk_free_rate());
+    if other_spot.get() >= market.spot().get() {
+        (market, other)
+    } else {
+        (other, market)
+    }
+}
+
+/// The market and a copy of it at `other_volatility`, calmer first.
+fn order_by_volatility(
+    market: MarketState,
+    other_volatility: Volatility,
+) -> (MarketState, MarketState) {
+    let other = MarketState::new(market.spot(), other_volatility, market.risk_free_rate());
+    if other_volatility.get() >= market.volatility().get() {
+        (market, other)
+    } else {
+        (other, market)
+    }
+}
+
+/// An absolute budget scaled to the size of the numbers being compared.
+///
+/// A fixed epsilon is wrong in both directions across the generated range: at a
+/// spot of 1 it is far too loose, and at a spot of 1000 it demands more digits
+/// than the subtraction has left. Scaling by the spot keeps the budget at a
+/// constant number of significant digits.
+fn intrinsic_budget(market: &MarketState) -> f64 {
+    1e-9 * market.spot().get()
+}

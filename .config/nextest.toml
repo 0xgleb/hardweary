@@ -1,0 +1,117 @@
+# cargo-nextest profiles.
+#
+# Four profiles, for four different questions:
+#
+#   default  Is the thing I just typed still correct?  Seconds, run constantly.
+#   full     Is the whole crate correct?               Minutes, run before a PR.
+#   gpu      Does the accelerated path agree?          Needs hardware.
+#   stress   Is anything flaky?                        Run when something smells.
+#
+# Select one with `cargo nextest run --profile <name>`.
+#
+# IMPORTANT: nextest does not run doctests. Rustdoc owns that harness and
+# nextest has no way to drive it, so a CI job that runs only nextest never
+# compiles a single doc example. Run `cargo test --doc` separately, always.
+#
+# Ignored tests are skipped by every profile below, because that is nextest's
+# default and there is no configuration key to change it. Pass
+# `--run-ignored all` (or `--run-ignored only`) on the command line for the
+# profiles whose intent is to run them -- `full`, `gpu` and `stress` all assume
+# it.
+
+# Fast feedback: the deterministic tests that pass today.
+#
+# Intent: unit tests, the properties that are not ignored, and the
+# deterministic numerical checks. There is no configuration key that restricts a
+# profile to a set of binaries, so the restriction is expressed on the command
+# line when you want it:
+#
+#   cargo nextest run -E 'binary(unit_domain) + binary(unit_tolerance)'
+[profile.default]
+test-threads = "num-cpus"
+retries = 0
+fail-fast = true
+# Nothing in this profile does real work, so a test that takes longer than a
+# couple of seconds has hung rather than slowed down.
+slow-timeout = { period = "5s", terminate-after = 4 }
+final-status-level = "slow"
+failure-output = "immediate"
+
+# Property tests generate hundreds of cases and shrink on failure, both of which
+# legitimately take longer than the profile's baseline.
+[[profile.default.overrides]]
+filter = "binary(properties)"
+slow-timeout = { period = "30s", terminate-after = 4 }
+
+# The whole crate, including the heavy work: convergence sweeps, integration
+# runs, statistical batches. Does not stop at the first failure, because when
+# several things are broken you want the whole list in one run.
+[profile.full]
+test-threads = "num-cpus"
+retries = 0
+fail-fast = false
+slow-timeout = { period = "120s", terminate-after = 5 }
+final-status-level = "slow"
+failure-output = "immediate-final"
+
+# A million-path statistical batch and a convergence sweep are minutes of real
+# arithmetic, not a hang.
+[[profile.full.overrides]]
+filter = "binary(statistical) + binary(numerical) + binary(differential) + binary(integration)"
+slow-timeout = { period = "900s", terminate-after = 2 }
+
+# Deeper property search. `PROPTEST_CASES` is read by proptest itself rather
+# than by nextest, so raise it in the environment:
+#
+#   PROPTEST_CASES=4096 cargo nextest run --profile full -E 'binary(properties)'
+[[profile.full.overrides]]
+filter = "binary(properties)"
+slow-timeout = { period = "600s", terminate-after = 2 }
+
+# The accelerated path. Requires `--features gpu` (or `metal`, `vulkan`,
+# `cuda`) and real hardware:
+#
+#   cargo nextest run --profile gpu --features gpu --run-ignored all
+[profile.gpu]
+retries = 0
+fail-fast = false
+# Device work is genuinely slow the first time: shader compilation and pipeline
+# creation happen on the first launch of the process.
+slow-timeout = { period = "300s", terminate-after = 3 }
+final-status-level = "slow"
+failure-output = "immediate"
+
+# One GPU, one test at a time. Two test binaries contending for the same device
+# produce timings that mean nothing and, on some drivers, failures that mean
+# nothing either.
+[[profile.gpu.overrides]]
+filter = "binary(gpu_cpu_contract) + binary(differential) + binary(integration)"
+test-group = "exclusive-device"
+
+[test-groups.exclusive-device]
+max-threads = 1
+
+# Flakiness hunting. Retries are the point here and only here: everywhere else a
+# retry hides the bug, but a test that passes on the second attempt is exactly
+# what this profile exists to surface.
+#
+# nextest has no repeat-count setting, so repetition comes from the shell:
+#
+#   for run in $(seq 20); do cargo nextest run --profile stress || break; done
+[profile.stress]
+test-threads = "num-cpus"
+retries = 3
+fail-fast = false
+slow-timeout = { period = "900s", terminate-after = 2 }
+# Show every retry, so a test that only passed on attempt three is visible
+# rather than reported as a plain pass.
+status-level = "retry"
+final-status-level = "retry"
+failure-output = "immediate-final"
+
+# The stochastic tests are the ones worth repeating: a fixed seed should make
+# them deterministic, so a retry that changes the outcome means a seed is
+# leaking from somewhere it should not.
+[[profile.stress.overrides]]
+filter = "binary(statistical) + binary(properties) + binary(differential)"
+retries = 5

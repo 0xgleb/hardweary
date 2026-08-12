@@ -1,0 +1,74 @@
+[package]
+name = "hardweary"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# proptest is a normal dependency, not a dev-dependency: `testing::strategies`
+# ships generators for financially valid inputs, and the integration tests under
+# tests/ consume them through the library.
+proptest = "1.11.0"
+rand = "0.10.2"
+rand_chacha = "0.10.0"
+rayon = "1.12.0"
+tracing = "0.1.44"
+
+# CubeCL is alpha and ships breaking changes in every minor, so the version is
+# pinned exactly. Backends are opt-in: the default build has no GPU dependency
+# at all, so `cargo test` works on any machine.
+cubecl = { version = "=0.10.0", optional = true }
+
+[dev-dependencies]
+approx = "0.5.1"
+criterion = "0.8.2"
+
+[features]
+default = []
+
+# Portable GPU backend via wgpu. On macOS this reaches Metal through naga's
+# WGSL -> MSL translation; `metal` below emits MSL directly instead.
+gpu = ["dep:cubecl", "cubecl/wgpu"]
+
+# `metal` and `vulkan` are mutually exclusive in cubecl-wgpu -- enabling both
+# at once is a build error, so pick one per target.
+metal = ["gpu", "cubecl/metal"]
+vulkan = ["gpu", "cubecl/vulkan"]
+cuda = ["gpu", "cubecl/cuda"]
+
+[[bench]]
+name = "black_scholes"
+harness = false
+
+[[bench]]
+name = "monte_carlo"
+harness = false
+
+[[bench]]
+name = "gpu"
+harness = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+# Zero tolerance for panics in non-test code
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+unimplemented = "deny"
+indexing_slicing = "deny"
+
+enum_glob_use = "deny"
+
+pedantic = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
+
+doc_markdown = "allow"
+items_after_statements = "allow"
+missing_const_for_fn = "allow"
+missing_docs_in_private_items = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+redundant_pub_crate = "allow"
