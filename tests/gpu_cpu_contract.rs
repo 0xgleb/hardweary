@@ -121,7 +121,6 @@ fn the_fixed_terminal_spots_are_a_sound_fixture() {
 /// This asserts a property of the contract rather than a formula, so it stays
 /// true whatever form the implementation takes.
 #[test]
-#[ignore = "needs EuropeanOption::payoff"]
 fn the_cpu_payoff_is_zero_for_every_path_that_expires_worthless() {
     let option = build_option().expect("the fixture contract is legal");
     for spot in TERMINAL_SPOTS {

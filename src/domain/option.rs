@@ -205,10 +205,11 @@ impl EuropeanOption {
     /// subtract, then clamp at [`Dollars::ZERO`]. Nothing here needs a
     /// `Result`, and nothing needs to reach for the raw `f64`.
     pub fn payoff(&self, terminal_spot: Dollars) -> Dollars {
-        match self.kind() {
-            OptionKind::Call => todo!("call payoff: {terminal_spot:?} against {:?}", self.strike),
-            OptionKind::Put => todo!("put payoff: {terminal_spot:?} against {:?}", self.strike),
-        }
+        (match self.kind() {
+            OptionKind::Call => terminal_spot - self.strike(),
+            OptionKind::Put => self.strike() - terminal_spot,
+        })
+        .max(Dollars::ZERO)
     }
 }
 
