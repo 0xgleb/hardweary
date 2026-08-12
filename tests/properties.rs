@@ -27,8 +27,8 @@
 //! record of a bug that has already been found once.
 
 use hardweary::domain::{
-    DomainError, EuropeanOption, ExerciseStyle, MarketState, OptionKind, RiskFreeRate, Spot,
-    Strike, TimeToExpiry, Volatility, discount_factor,
+    Dollars, DomainError, EuropeanOption, ExerciseStyle, MarketState, OptionKind, RiskFreeRate,
+    TimeToExpiry, Volatility, discount_factor,
 };
 use hardweary::models::black_scholes;
 use hardweary::testing::strategies;
@@ -57,10 +57,17 @@ proptest! {
     fn generated_inputs_satisfy_their_domain_invariants(
         (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
     ) {
-        prop_assert!(Spot::new(market.spot().get()).is_ok());
+        prop_assert!(MarketState::new(
+            market.spot(),
+            market.volatility(),
+            market.risk_free_rate()
+        )
+        .is_ok());
+        prop_assert!(
+            EuropeanOption::new(option.kind(), option.strike(), option.time_to_expiry()).is_ok()
+        );
         prop_assert!(Volatility::new(market.volatility().get()).is_ok());
         prop_assert!(RiskFreeRate::new(market.risk_free_rate().get()).is_ok());
-        prop_assert!(Strike::new(option.strike().get()).is_ok());
         prop_assert!(TimeToExpiry::new(option.time_to_expiry().get()).is_ok());
         prop_assert_eq!(option.exercise_style(), ExerciseStyle::European);
     }
@@ -68,18 +75,19 @@ proptest! {
     /// The holder of an option is never obliged to exercise, so its value has a
     /// floor of zero.
     ///
-    /// The `Price` newtype already forbids a negative value, so what this
-    /// property really guards is the path by which the model constructs its
-    /// result: an implementation that computed a negative number and forced it
-    /// through a panicking constructor would fail here rather than in
-    /// production.
+    /// `Dollars` deliberately admits a negative amount -- an intermediate that
+    /// crosses zero is a real cash figure, and forbidding it would forbid the
+    /// arithmetic the model is made of. Nothing in the type system therefore
+    /// stands between a sign error in the formula and a call that is worth less
+    /// than nothing; this property is the only thing that does.
     #[test]
     #[ignore = "needs models::black_scholes::price"]
     fn call_price_is_never_negative(
         (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
     ) {
-        let price = black_scholes::price(&as_call(&option), &market);
-        prop_assert!(price.get() >= 0.0, "a call was worth {price:?}");
+        let call = as_call(&option).expect("relabelling a legal contract keeps it legal");
+        let price = black_scholes::price(&call, &market);
+        prop_assert!(price >= Dollars::ZERO, "a call was worth {price:?}");
     }
 
     #[test]
@@ -87,8 +95,9 @@ proptest! {
     fn put_price_is_never_negative(
         (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
     ) {
-        let price = black_scholes::price(&as_put(&option), &market);
-        prop_assert!(price.get() >= 0.0, "a put was worth {price:?}");
+        let put = as_put(&option).expect("relabelling a legal contract keeps it legal");
+        let price = black_scholes::price(&put, &market);
+        prop_assert!(price >= Dollars::ZERO, "a put was worth {price:?}");
     }
 
     /// A call can never be worth more than the asset it lets you buy: owning
@@ -98,9 +107,10 @@ proptest! {
     fn call_price_never_exceeds_spot(
         (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
     ) {
-        let price = black_scholes::price(&as_call(&option), &market);
+        let call = as_call(&option).expect("relabelling a legal contract keeps it legal");
+        let price = black_scholes::price(&call, &market);
         prop_assert!(
-            price.get() <= market.spot().get(),
+            price <= market.spot(),
             "a call worth {price:?} exceeded a spot of {spot:?}",
             spot = market.spot()
         );
@@ -114,12 +124,13 @@ proptest! {
         (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
         other_spot in strategies::spot(&strategies::InputRanges::default()),
     ) {
-        let call = as_call(&option);
-        let (lower, higher) = order_by_spot(market, other_spot);
+        let call = as_call(&option).expect("relabelling a legal contract keeps it legal");
+        let (lower, higher) = order_by_spot(market, other_spot)
+            .expect("a generated spot makes a legal market");
         let lower_price = black_scholes::price(&call, &lower);
         let higher_price = black_scholes::price(&call, &higher);
         prop_assert!(
-            higher_price.get() >= lower_price.get(),
+            higher_price >= lower_price,
             "a call fell from {lower_price:?} to {higher_price:?} as the spot rose"
         );
     }
@@ -131,12 +142,13 @@ proptest! {
         (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
         other_spot in strategies::spot(&strategies::InputRanges::default()),
     ) {
-        let put = as_put(&option);
-        let (lower, higher) = order_by_spot(market, other_spot);
+        let put = as_put(&option).expect("relabelling a legal contract keeps it legal");
+        let (lower, higher) = order_by_spot(market, other_spot)
+            .expect("a generated spot makes a legal market");
         let lower_price = black_scholes::price(&put, &lower);
         let higher_price = black_scholes::price(&put, &higher);
         prop_assert!(
-            higher_price.get() <= lower_price.get(),
+            higher_price <= lower_price,
             "a put rose from {lower_price:?} to {higher_price:?} as the spot rose"
         );
     }
@@ -149,12 +161,13 @@ proptest! {
         (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
         other_volatility in strategies::volatility(&strategies::InputRanges::default()),
     ) {
-        let call = as_call(&option);
-        let (calmer, wilder) = order_by_volatility(market, other_volatility);
+        let call = as_call(&option).expect("relabelling a legal contract keeps it legal");
+        let (calmer, wilder) = order_by_volatility(market, other_volatility)
+            .expect("a generated volatility keeps the market legal");
         let calmer_price = black_scholes::price(&call, &calmer);
         let wilder_price = black_scholes::price(&call, &wilder);
         prop_assert!(
-            wilder_price.get() >= calmer_price.get(),
+            wilder_price >= calmer_price,
             "a call fell from {calmer_price:?} to {wilder_price:?} as volatility rose"
         );
     }
@@ -165,12 +178,13 @@ proptest! {
         (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
         other_volatility in strategies::volatility(&strategies::InputRanges::default()),
     ) {
-        let put = as_put(&option);
-        let (calmer, wilder) = order_by_volatility(market, other_volatility);
+        let put = as_put(&option).expect("relabelling a legal contract keeps it legal");
+        let (calmer, wilder) = order_by_volatility(market, other_volatility)
+            .expect("a generated volatility keeps the market legal");
         let calmer_price = black_scholes::price(&put, &calmer);
         let wilder_price = black_scholes::price(&put, &wilder);
         prop_assert!(
-            wilder_price.get() >= calmer_price.get(),
+            wilder_price >= calmer_price,
             "a put fell from {calmer_price:?} to {wilder_price:?} as volatility rose"
         );
     }
@@ -208,12 +222,14 @@ proptest! {
     fn put_call_parity_holds(
         (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
     ) {
-        let call_price = black_scholes::price(&as_call(&option), &market);
-        let put_price = black_scholes::price(&as_put(&option), &market);
+        let call = as_call(&option).expect("relabelling a legal contract keeps it legal");
+        let put = as_put(&option).expect("relabelling a legal contract keeps it legal");
+        let call_price = black_scholes::price(&call, &market);
+        let put_price = black_scholes::price(&put, &market);
         let discount = discount_factor(market.risk_free_rate(), option.time_to_expiry());
 
-        let option_gap = call_price.get() - put_price.get();
-        let forward_gap = option.strike().get().mul_add(-discount.get(), market.spot().get());
+        let option_gap = (call_price - put_price).get();
+        let forward_gap = (market.spot() - option.strike() * discount).get();
 
         let tolerance = Tolerance::Absolute(intrinsic_budget(&market));
         prop_assert!(
@@ -239,48 +255,52 @@ fn deterministic_config() -> ProptestConfig {
 
 /// The same contract as a call, so that a kind-specific property can quantify
 /// over every generated strike and expiry rather than over half of them.
-fn as_call(option: &EuropeanOption) -> EuropeanOption {
+///
+/// Fallible rather than panicking because the crate forbids `expect` outside a
+/// test function, and these helpers are not ones -- the properties are. The
+/// strike comes from a contract that already exists, so the failure branch is
+/// unreachable in practice and the callers say so.
+fn as_call(option: &EuropeanOption) -> Result<EuropeanOption, DomainError> {
     EuropeanOption::new(OptionKind::Call, option.strike(), option.time_to_expiry())
 }
 
 /// The same contract as a put.
-fn as_put(option: &EuropeanOption) -> EuropeanOption {
+fn as_put(option: &EuropeanOption) -> Result<EuropeanOption, DomainError> {
     EuropeanOption::new(OptionKind::Put, option.strike(), option.time_to_expiry())
 }
 
 /// The same contract with no time left.
 fn expiring_now(option: &EuropeanOption) -> Result<EuropeanOption, DomainError> {
-    Ok(EuropeanOption::new(
-        option.kind(),
-        option.strike(),
-        TimeToExpiry::new(0.0)?,
-    ))
+    EuropeanOption::new(option.kind(), option.strike(), TimeToExpiry::new(0.0)?)
 }
 
 /// The market and a copy of it at `other_spot`, returned lower spot first.
 ///
 /// Ordering the pair here rather than in each property is what lets a
 /// monotonicity assertion read as one inequality instead of a branch.
-fn order_by_spot(market: MarketState, other_spot: Spot) -> (MarketState, MarketState) {
-    let other = MarketState::new(other_spot, market.volatility(), market.risk_free_rate());
-    if other_spot.get() >= market.spot().get() {
+fn order_by_spot(
+    market: MarketState,
+    other_spot: Dollars,
+) -> Result<(MarketState, MarketState), DomainError> {
+    let other = MarketState::new(other_spot, market.volatility(), market.risk_free_rate())?;
+    Ok(if other_spot >= market.spot() {
         (market, other)
     } else {
         (other, market)
-    }
+    })
 }
 
 /// The market and a copy of it at `other_volatility`, calmer first.
 fn order_by_volatility(
     market: MarketState,
     other_volatility: Volatility,
-) -> (MarketState, MarketState) {
-    let other = MarketState::new(market.spot(), other_volatility, market.risk_free_rate());
-    if other_volatility.get() >= market.volatility().get() {
+) -> Result<(MarketState, MarketState), DomainError> {
+    let other = MarketState::new(market.spot(), other_volatility, market.risk_free_rate())?;
+    Ok(if other_volatility >= market.volatility() {
         (market, other)
     } else {
         (other, market)
-    }
+    })
 }
 
 /// An absolute budget scaled to the size of the numbers being compared.

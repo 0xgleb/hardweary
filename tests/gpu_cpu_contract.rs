@@ -25,7 +25,7 @@
 //! the module docs of `compute::gpu`. Nothing here asserts equality between a
 //! CPU number and a GPU number.
 
-use hardweary::domain::{DomainError, EuropeanOption, OptionKind, Spot, Strike, TimeToExpiry};
+use hardweary::domain::{Dollars, DomainError, EuropeanOption, OptionKind, TimeToExpiry};
 use hardweary::statistics::moments;
 use hardweary::testing::tolerance::Tolerance;
 
@@ -95,9 +95,10 @@ const SIGMAS: f64 = 4.0;
 #[test]
 fn the_fixed_terminal_spots_are_a_sound_fixture() {
     for spot in TERMINAL_SPOTS {
+        let settled = Dollars::new(spot).expect("every fixture value is finite");
         assert!(
-            Spot::new(spot).is_ok(),
-            "the fixture contains {spot}, which is not a legal spot"
+            settled > Dollars::ZERO,
+            "the fixture contains {spot}, which is not a legal underlying price"
         );
         assert!(
             is_exactly_representable_in_f32(spot),
@@ -127,7 +128,7 @@ fn the_cpu_payoff_is_zero_for_every_path_that_expires_worthless() {
         if spot >= FIXTURE_STRIKE {
             continue;
         }
-        let settled = Spot::new(spot).expect("the fixture is sound");
+        let settled = Dollars::new(spot).expect("the fixture is sound");
         let payoff = option.payoff(settled);
         assert!(
             Tolerance::Exact.matches(payoff.get(), 0.0),
@@ -248,7 +249,7 @@ fn cpu_payoffs() -> Result<Vec<f64>, DomainError> {
     let option = build_option()?;
     TERMINAL_SPOTS
         .iter()
-        .map(|spot| Spot::new(*spot).map(|settled| option.payoff(settled).get()))
+        .map(|spot| Dollars::new(*spot).map(|settled| option.payoff(settled).get()))
         .collect()
 }
 
@@ -271,21 +272,21 @@ fn gpu_payoffs(device: &WgpuDevice, option: &EuropeanOption, terminal_spots: &[f
 
 /// The fixture contract.
 fn build_option() -> Result<EuropeanOption, DomainError> {
-    Ok(EuropeanOption::new(
+    EuropeanOption::new(
         FIXTURE_KIND,
-        Strike::new(FIXTURE_STRIKE)?,
+        Dollars::new(FIXTURE_STRIKE)?,
         TimeToExpiry::new(1.0)?,
-    ))
+    )
 }
 
 /// A market at the money for the fixture strike, with the given volatility.
 #[cfg(feature = "gpu")]
 fn build_market(volatility: f64) -> Result<MarketState, DomainError> {
-    Ok(MarketState::new(
-        Spot::new(FIXTURE_STRIKE)?,
+    MarketState::new(
+        Dollars::new(FIXTURE_STRIKE)?,
         Volatility::new(volatility)?,
         RiskFreeRate::new(0.03)?,
-    ))
+    )
 }
 
 /// Whether a value is a multiple of a quarter small enough to be exact in

@@ -18,7 +18,9 @@ oversight. **The algorithms are the exercise and they are the owner's to write.*
 
 What is already here, because it is plumbing rather than exercise:
 
-- the domain newtypes and their validation
+- the domain newtypes and their validation, including `domain::Dollars` -- the
+  single cash unit that spot prices, strikes, premiums and payoffs all share,
+  with the infallible arithmetic the pricing code is written in
 - the tolerance vocabulary in `testing::tolerance`
 - the proptest generators in `testing::strategies`
 - the CubeCL smoke-test kernel in `compute::smoke_test`, which adds two slices

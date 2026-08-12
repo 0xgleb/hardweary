@@ -40,7 +40,7 @@
 
 use hardweary::compute::cpu;
 use hardweary::domain::{
-    DomainError, EuropeanOption, MarketState, OptionKind, RiskFreeRate, Spot, Strike, TimeToExpiry,
+    Dollars, DomainError, EuropeanOption, MarketState, OptionKind, RiskFreeRate, TimeToExpiry,
     Volatility,
 };
 use hardweary::models::{SimulationConfig, black_scholes};
@@ -267,13 +267,13 @@ fn assert_within(tolerance: Tolerance, actual: f64, expected: f64) {
 fn build_scenario() -> Result<(EuropeanOption, MarketState), DomainError> {
     let option = EuropeanOption::new(
         OptionKind::Call,
-        Strike::new(100.0)?,
+        Dollars::new(100.0)?,
         TimeToExpiry::new(1.0)?,
-    );
+    )?;
     let market = MarketState::new(
-        Spot::new(100.0)?,
+        Dollars::new(100.0)?,
         Volatility::new(0.2)?,
         RiskFreeRate::new(0.03)?,
-    );
+    )?;
     Ok((option, market))
 }

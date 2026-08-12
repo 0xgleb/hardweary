@@ -1,12 +1,21 @@
 //! Option contracts and the validated scalars they are built from.
 //!
-//! Every scalar in this module is a newtype with a private field and a smart
-//! constructor. A value of type [`Spot`] is a spot price that has already been
-//! checked to be finite and strictly positive; nothing downstream re-checks it,
-//! and nothing downstream can construct an invalid one. That is the whole
-//! point of the newtypes: the pricing code takes the invariants as given.
+//! Each scalar here is a newtype with a private field and a smart constructor,
+//! so a [`Volatility`] is one that has already been checked and nothing
+//! downstream re-checks it. The scalars in this module are the ones that carry
+//! a *distinct unit*: a volatility, a rate, and a span of time cannot be added
+//! to one another or to a cash amount, and the types say so.
+//!
+//! Cash amounts are deliberately NOT split up here. A spot, a strike and a
+//! premium are all quantities of [`Dollars`], and the domain adds and subtracts
+//! them constantly -- a payoff is a spot minus a strike. Giving each role its
+//! own newtype would forbid that arithmetic and force every calculation down to
+//! raw `f64`, which is precisely where errors hide. The role is carried by the
+//! field or argument name; the unit is carried by the type.
 
 use core::fmt::{Display, Formatter};
+
+use super::dollars::Dollars;
 
 /// Whether the holder may buy or sell the underlying at the strike.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -29,56 +38,6 @@ pub enum OptionKind {
 pub enum ExerciseStyle {
     /// Exercisable only at expiry.
     European,
-}
-
-/// The current price of the underlying: finite and strictly positive.
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
-pub struct Spot(f64);
-
-impl Spot {
-    /// Parses a spot price, rejecting anything not finite or not positive.
-    pub fn new(value: f64) -> Result<Self, DomainError> {
-        if !value.is_finite() {
-            return Err(DomainError::NotFinite {
-                field: "spot",
-                value,
-            });
-        }
-        if value <= 0.0 {
-            return Err(DomainError::SpotNotPositive { value });
-        }
-        Ok(Self(value))
-    }
-
-    /// The underlying price, in the currency the contract settles in.
-    pub const fn get(&self) -> f64 {
-        self.0
-    }
-}
-
-/// The exercise price of a contract: finite and strictly positive.
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
-pub struct Strike(f64);
-
-impl Strike {
-    /// Parses a strike, rejecting anything not finite or not positive.
-    pub fn new(value: f64) -> Result<Self, DomainError> {
-        if !value.is_finite() {
-            return Err(DomainError::NotFinite {
-                field: "strike",
-                value,
-            });
-        }
-        if value <= 0.0 {
-            return Err(DomainError::StrikeNotPositive { value });
-        }
-        Ok(Self(value))
-    }
-
-    /// The exercise price, in the currency the contract settles in.
-    pub const fn get(&self) -> f64 {
-        self.0
-    }
 }
 
 /// Annualised volatility of the underlying's returns, as a fraction rather
@@ -179,36 +138,6 @@ impl TimeToExpiry {
     }
 }
 
-/// A contract value: finite and non-negative.
-///
-/// Every quantity this crate prices is an option premium or a payoff, and
-/// neither can be negative -- the holder of an option is never obliged to
-/// exercise. A pricing routine that wants to return a negative number has a
-/// bug, and the type says so.
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
-pub struct Price(f64);
-
-impl Price {
-    /// Parses a price, rejecting anything not finite or negative.
-    pub fn new(value: f64) -> Result<Self, DomainError> {
-        if !value.is_finite() {
-            return Err(DomainError::NotFinite {
-                field: "price",
-                value,
-            });
-        }
-        if value < 0.0 {
-            return Err(DomainError::PriceNegative { value });
-        }
-        Ok(Self(value))
-    }
-
-    /// The price, in the currency the contract settles in.
-    pub const fn get(&self) -> f64 {
-        self.0
-    }
-}
-
 /// A European option: a kind, a strike, and a time to expiry.
 ///
 /// The spot, the volatility and the rate are deliberately absent -- they
@@ -217,19 +146,31 @@ impl Price {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EuropeanOption {
     kind: OptionKind,
-    strike: Strike,
+    strike: Dollars,
     time_to_expiry: TimeToExpiry,
 }
 
 impl EuropeanOption {
-    /// Builds a contract from already-validated components.
-    #[must_use]
-    pub const fn new(kind: OptionKind, strike: Strike, time_to_expiry: TimeToExpiry) -> Self {
-        Self {
+    /// Builds a contract, rejecting a strike that is not strictly positive.
+    ///
+    /// "A strike is positive" is a fact about a *contract*, not about the
+    /// dollar amount itself, so it is checked here rather than in [`Dollars`].
+    /// That is the split throughout: construction may fail, arithmetic may not.
+    pub fn new(
+        kind: OptionKind,
+        strike: Dollars,
+        time_to_expiry: TimeToExpiry,
+    ) -> Result<Self, DomainError> {
+        if strike <= Dollars::ZERO {
+            return Err(DomainError::StrikeNotPositive {
+                value: strike.get(),
+            });
+        }
+        Ok(Self {
             kind,
             strike,
             time_to_expiry,
-        }
+        })
     }
 
     /// Whether this is a call or a put.
@@ -238,7 +179,7 @@ impl EuropeanOption {
     }
 
     /// The exercise price.
-    pub const fn strike(&self) -> Strike {
+    pub const fn strike(&self) -> Dollars {
         self.strike
     }
 
@@ -260,8 +201,14 @@ impl EuropeanOption {
     /// Monte Carlo path is ultimately averaged over, and it is what a price
     /// must converge to as the time to expiry goes to zero, so both the
     /// analytic model and the simulation depend on getting it right.
-    pub fn payoff(&self, terminal_spot: Spot) -> Price {
-        todo!("intrinsic value of {self:?} settling at {terminal_spot:?}")
+    /// Both arms are now expressible with the operators on [`Dollars`]:
+    /// subtract, then clamp at [`Dollars::ZERO`]. Nothing here needs a
+    /// `Result`, and nothing needs to reach for the raw `f64`.
+    pub fn payoff(&self, terminal_spot: Dollars) -> Dollars {
+        match self.kind() {
+            OptionKind::Call => todo!("call payoff: {terminal_spot:?} against {:?}", self.strike),
+            OptionKind::Put => todo!("put payoff: {terminal_spot:?} against {:?}", self.strike),
+        }
     }
 }
 
@@ -303,11 +250,6 @@ pub enum DomainError {
         /// The rejected value.
         value: f64,
     },
-    /// A price was negative.
-    PriceNegative {
-        /// The rejected value.
-        value: f64,
-    },
     /// A discount factor was zero or negative.
     DiscountFactorNotPositive {
         /// The rejected value.
@@ -341,9 +283,6 @@ impl Display for DomainError {
                     formatter,
                     "time to expiry must not be negative, got {value}"
                 )
-            }
-            Self::PriceNegative { value } => {
-                write!(formatter, "price must not be negative, got {value}")
             }
             Self::DiscountFactorNotPositive { value } => write!(
                 formatter,

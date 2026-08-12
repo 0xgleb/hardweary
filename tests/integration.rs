@@ -17,8 +17,8 @@
 
 use hardweary::compute::cpu;
 use hardweary::domain::{
-    DomainError, EuropeanOption, MarketState, OptionKind, Portfolio, Position, Quantity,
-    RiskFreeRate, Spot, Strike, TimeToExpiry, Volatility,
+    Dollars, DomainError, EuropeanOption, MarketState, OptionKind, Portfolio, Position, Quantity,
+    RiskFreeRate, TimeToExpiry, Volatility,
 };
 use hardweary::models::{SimulationConfig, black_scholes};
 use hardweary::testing::tolerance::Tolerance;
@@ -141,13 +141,13 @@ fn the_gpu_round_trip_adds_two_slices_element_wise() {
 fn build_scenario() -> Result<(EuropeanOption, MarketState), DomainError> {
     let option = EuropeanOption::new(
         OptionKind::Call,
-        Strike::new(100.0)?,
+        Dollars::new(100.0)?,
         TimeToExpiry::new(1.0)?,
-    );
+    )?;
     let market = MarketState::new(
-        Spot::new(100.0)?,
+        Dollars::new(100.0)?,
         Volatility::new(0.2)?,
         RiskFreeRate::new(0.03)?,
-    );
+    )?;
     Ok((option, market))
 }

@@ -14,7 +14,7 @@
 
 use core::fmt::{Display, Formatter};
 
-use crate::domain::{EuropeanOption, MarketState, Price, TimeToExpiry};
+use crate::domain::{Dollars, EuropeanOption, MarketState, TimeToExpiry};
 
 /// How much simulation to do, and with what randomness.
 ///
@@ -64,14 +64,19 @@ impl SimulationConfig {
 /// A price together with the uncertainty of the estimate that produced it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MonteCarloEstimate {
-    price: Price,
+    price: Dollars,
     standard_error: f64,
 }
 
 impl MonteCarloEstimate {
     /// Parses an estimate, rejecting a standard error that is not finite or is
     /// negative.
-    pub fn new(price: Price, standard_error: f64) -> Result<Self, MonteCarloError> {
+    ///
+    /// The price needs no check of its own: [`Dollars`] is already finite by
+    /// construction, and "an estimate is not negative" is a claim about the
+    /// estimator rather than about the amount, so it belongs in the tests that
+    /// exercise the estimator.
+    pub fn new(price: Dollars, standard_error: f64) -> Result<Self, MonteCarloError> {
         if !standard_error.is_finite() {
             return Err(MonteCarloError::StandardErrorNotFinite {
                 value: standard_error,
@@ -89,7 +94,7 @@ impl MonteCarloEstimate {
     }
 
     /// The estimated price.
-    pub const fn price(&self) -> Price {
+    pub const fn price(&self) -> Dollars {
         self.price
     }
 
@@ -104,9 +109,9 @@ impl MonteCarloEstimate {
 /// An implementation produces the terminal spots of `config.paths()`
 /// independent paths, evolved from `market.spot()` over `time_to_expiry` in
 /// `config.steps()` steps, using a stream of randomness fixed by
-/// `config.seed()`. The values are raw `f64` rather than
-/// [`crate::domain::Spot`] because this is the hot inner loop and the
-/// generator is responsible for keeping them positive by construction.
+/// `config.seed()`. The values are raw `f64` rather than [`Dollars`] because
+/// this is the hot inner loop and the generator is responsible for keeping them
+/// positive by construction.
 ///
 /// The trait exists so that the dynamics are swappable without touching the
 /// estimator: lognormal today, stochastic volatility or jumps later. It is

@@ -5,29 +5,42 @@
 //! two axes of a pricing test independent: hold the contract fixed and vary
 //! the market, or hold the market fixed and vary the contract.
 
-use crate::domain::option::{DomainError, RiskFreeRate, Spot, TimeToExpiry, Volatility};
+use core::ops::Mul;
+
+use crate::domain::dollars::Dollars;
+use crate::domain::option::{DomainError, RiskFreeRate, TimeToExpiry, Volatility};
 
 /// The market inputs a price depends on, all pre-validated.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MarketState {
-    spot: Spot,
+    spot: Dollars,
     volatility: Volatility,
     risk_free_rate: RiskFreeRate,
 }
 
 impl MarketState {
-    /// Builds a market state from already-validated components.
-    #[must_use]
-    pub const fn new(spot: Spot, volatility: Volatility, risk_free_rate: RiskFreeRate) -> Self {
-        Self {
+    /// Builds a market state, rejecting a spot that is not strictly positive.
+    ///
+    /// "A spot is positive" is a fact about a *market*, not about the dollar
+    /// amount itself, so it is checked here rather than in [`Dollars`]. That is
+    /// the split throughout: construction may fail, arithmetic may not.
+    pub fn new(
+        spot: Dollars,
+        volatility: Volatility,
+        risk_free_rate: RiskFreeRate,
+    ) -> Result<Self, DomainError> {
+        if spot <= Dollars::ZERO {
+            return Err(DomainError::SpotNotPositive { value: spot.get() });
+        }
+        Ok(Self {
             spot,
             volatility,
             risk_free_rate,
-        }
+        })
     }
 
     /// The current price of the underlying.
-    pub const fn spot(&self) -> Spot {
+    pub const fn spot(&self) -> Dollars {
         self.spot
     }
 
@@ -72,6 +85,27 @@ impl DiscountFactor {
     }
 }
 
+/// Discounting a cash amount, which is the entire purpose of the type: a
+/// [`DiscountFactor`] is dimensionless, so applying one to [`Dollars`] leaves
+/// dollars.
+impl Mul<Dollars> for DiscountFactor {
+    type Output = Dollars;
+
+    fn mul(self, rhs: Dollars) -> Dollars {
+        rhs * self.0
+    }
+}
+
+/// The mirror of [`Mul<Dollars> for DiscountFactor`], so a discounted amount
+/// reads the same whichever way round it is written.
+impl Mul<DiscountFactor> for Dollars {
+    type Output = Self;
+
+    fn mul(self, rhs: DiscountFactor) -> Self {
+        self * rhs.0
+    }
+}
+
 /// The discount factor implied by a continuously compounded rate held over a
 /// span of time.
 ///
@@ -86,6 +120,11 @@ impl DiscountFactor {
 /// turns out to be reachable with inputs worth supporting, widen the return
 /// type to `Result<DiscountFactor, DomainError>` rather than reaching for a
 /// panicking constructor.
+///
+/// This function lives in the same module as [`DiscountFactor`], so the
+/// implementation can construct one directly through its private field rather
+/// than going through [`DiscountFactor::new`]. That is why no `Result` is
+/// needed and why nothing here has to unwrap one.
 pub fn discount_factor(rate: RiskFreeRate, time: TimeToExpiry) -> DiscountFactor {
     todo!("present value of one unit paid after {time:?} discounted at {rate:?}")
 }

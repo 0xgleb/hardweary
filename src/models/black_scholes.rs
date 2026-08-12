@@ -7,7 +7,7 @@
 //!
 //! Everything here is `f64` and runs on the CPU.
 
-use crate::domain::{EuropeanOption, MarketState, Price};
+use crate::domain::{Dollars, EuropeanOption, MarketState};
 
 /// The analytic price of a European option under the model's assumptions.
 ///
@@ -21,7 +21,7 @@ use crate::domain::{EuropeanOption, MarketState, Price};
 /// put non-decreasing; at zero time to expiry the price equals the payoff at
 /// the current spot; and call and put prices at the same strike and expiry are
 /// linked by a no-arbitrage relation that holds to machine precision.
-pub fn price(option: &EuropeanOption, market: &MarketState) -> Price {
+pub fn price(option: &EuropeanOption, market: &MarketState) -> Dollars {
     todo!("closed-form price of {option:?} under {market:?}")
 }
 

@@ -26,7 +26,7 @@ use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use hardweary::domain::{
-    DomainError, EuropeanOption, MarketState, OptionKind, RiskFreeRate, Spot, Strike, TimeToExpiry,
+    Dollars, DomainError, EuropeanOption, MarketState, OptionKind, RiskFreeRate, TimeToExpiry,
     Volatility,
 };
 use hardweary::models::black_scholes;
@@ -135,14 +135,14 @@ fn greeks(criterion: &mut Criterion) {
 fn build(scenario: &Scenario) -> Result<(EuropeanOption, MarketState), DomainError> {
     let option = EuropeanOption::new(
         scenario.kind,
-        Strike::new(scenario.strike)?,
+        Dollars::new(scenario.strike)?,
         TimeToExpiry::new(scenario.time_to_expiry)?,
-    );
+    )?;
     let market = MarketState::new(
-        Spot::new(scenario.spot)?,
+        Dollars::new(scenario.spot)?,
         Volatility::new(scenario.volatility)?,
         RiskFreeRate::new(scenario.rate)?,
-    );
+    )?;
     Ok((option, market))
 }
 

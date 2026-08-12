@@ -16,7 +16,7 @@ use core::ops::RangeInclusive;
 use proptest::prelude::{Just, Strategy, prop_oneof};
 
 use crate::domain::{
-    EuropeanOption, MarketState, OptionKind, RiskFreeRate, Spot, Strike, TimeToExpiry, Volatility,
+    Dollars, EuropeanOption, MarketState, OptionKind, RiskFreeRate, TimeToExpiry, Volatility,
 };
 
 /// The bounds every generated value is drawn from.
@@ -52,19 +52,26 @@ impl Default for InputRanges {
 }
 
 /// Spot prices drawn from `ranges`.
-pub fn spot(ranges: &InputRanges) -> impl Strategy<Value = Spot> {
+///
+/// Kept distinct from [`strike`] even though both yield [`Dollars`]. The two
+/// are different *roles* with different sensible bounds, and a test that wants
+/// a deep out of the money regime moves one of them without touching the other;
+/// sharing a unit is not a reason to share a generator.
+pub fn spot(ranges: &InputRanges) -> impl Strategy<Value = Dollars> {
     ranges
         .spot
         .clone()
-        .prop_filter_map("spot outside its domain", |value| Spot::new(value).ok())
+        .prop_filter_map("spot outside its domain", |value| Dollars::new(value).ok())
 }
 
 /// Strikes drawn from `ranges`.
-pub fn strike(ranges: &InputRanges) -> impl Strategy<Value = Strike> {
+pub fn strike(ranges: &InputRanges) -> impl Strategy<Value = Dollars> {
     ranges
         .strike
         .clone()
-        .prop_filter_map("strike outside its domain", |value| Strike::new(value).ok())
+        .prop_filter_map("strike outside its domain", |value| {
+            Dollars::new(value).ok()
+        })
 }
 
 /// Volatilities drawn from `ranges`.
@@ -103,19 +110,28 @@ pub fn option_kind() -> impl Strategy<Value = OptionKind> {
 }
 
 /// European contracts whose strike and expiry are drawn from `ranges`.
+///
+/// A draw whose strike is not strictly positive is rejected rather than
+/// unwrapped, so an [`InputRanges`] that reaches below a legal strike narrows
+/// the search instead of failing the run.
 pub fn european_option(ranges: &InputRanges) -> impl Strategy<Value = EuropeanOption> {
-    (option_kind(), strike(ranges), time_to_expiry(ranges)).prop_map(
+    (option_kind(), strike(ranges), time_to_expiry(ranges)).prop_filter_map(
+        "contract outside its domain",
         |(kind, strike_value, time_to_expiry_value)| {
-            EuropeanOption::new(kind, strike_value, time_to_expiry_value)
+            EuropeanOption::new(kind, strike_value, time_to_expiry_value).ok()
         },
     )
 }
 
 /// Market states whose spot, volatility and rate are drawn from `ranges`.
+///
+/// A draw whose spot is not strictly positive is rejected on the same terms as
+/// in [`european_option`].
 pub fn market_state(ranges: &InputRanges) -> impl Strategy<Value = MarketState> {
-    (spot(ranges), volatility(ranges), risk_free_rate(ranges)).prop_map(
+    (spot(ranges), volatility(ranges), risk_free_rate(ranges)).prop_filter_map(
+        "market outside its domain",
         |(spot_value, volatility_value, rate_value)| {
-            MarketState::new(spot_value, volatility_value, rate_value)
+            MarketState::new(spot_value, volatility_value, rate_value).ok()
         },
     )
 }

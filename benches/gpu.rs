@@ -66,8 +66,8 @@ mod gpu_benchmarks {
     use cubecl::wgpu::{WgpuDevice, WgpuRuntime};
     use hardweary::compute::{gpu, smoke_test};
     use hardweary::domain::{
-        DomainError, EuropeanOption, MarketState, OptionKind, RiskFreeRate, Spot, Strike,
-        TimeToExpiry, Volatility,
+        Dollars, DomainError, EuropeanOption, MarketState, OptionKind, RiskFreeRate, TimeToExpiry,
+        Volatility,
     };
     use hardweary::models::SimulationConfig;
 
@@ -201,14 +201,14 @@ mod gpu_benchmarks {
     fn build_scenario() -> Result<(EuropeanOption, MarketState), DomainError> {
         let option = EuropeanOption::new(
             OptionKind::Call,
-            Strike::new(100.0)?,
+            Dollars::new(100.0)?,
             TimeToExpiry::new(1.0)?,
-        );
+        )?;
         let market = MarketState::new(
-            Spot::new(100.0)?,
+            Dollars::new(100.0)?,
             Volatility::new(0.2)?,
             RiskFreeRate::new(0.03)?,
-        );
+        )?;
         Ok((option, market))
     }
 

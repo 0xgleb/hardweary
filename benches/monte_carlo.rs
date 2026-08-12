@@ -34,7 +34,7 @@ use std::hint::black_box;
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use hardweary::compute::cpu;
 use hardweary::domain::{
-    DomainError, EuropeanOption, MarketState, OptionKind, RiskFreeRate, Spot, Strike, TimeToExpiry,
+    Dollars, DomainError, EuropeanOption, MarketState, OptionKind, RiskFreeRate, TimeToExpiry,
     Volatility,
 };
 use hardweary::models::SimulationConfig;
@@ -125,14 +125,14 @@ fn path_count_sweep(criterion: &mut Criterion) {
 fn build_scenario() -> Result<(EuropeanOption, MarketState), DomainError> {
     let option = EuropeanOption::new(
         OptionKind::Call,
-        Strike::new(100.0)?,
+        Dollars::new(100.0)?,
         TimeToExpiry::new(1.0)?,
-    );
+    )?;
     let market = MarketState::new(
-        Spot::new(100.0)?,
+        Dollars::new(100.0)?,
         Volatility::new(0.2)?,
         RiskFreeRate::new(0.03)?,
-    );
+    )?;
     Ok((option, market))
 }
 

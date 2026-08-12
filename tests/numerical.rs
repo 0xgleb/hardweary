@@ -21,7 +21,7 @@
 
 use hardweary::compute::cpu;
 use hardweary::domain::{
-    DomainError, EuropeanOption, MarketState, OptionKind, RiskFreeRate, Spot, Strike, TimeToExpiry,
+    Dollars, DomainError, EuropeanOption, MarketState, OptionKind, RiskFreeRate, TimeToExpiry,
     Volatility,
 };
 use hardweary::models::{SimulationConfig, black_scholes};
@@ -327,14 +327,14 @@ fn deep_moneyness_prices_respect_their_bounds() {
 fn build(case: &EdgeCase) -> Result<(EuropeanOption, MarketState), DomainError> {
     let option = EuropeanOption::new(
         case.kind,
-        Strike::new(case.strike)?,
+        Dollars::new(case.strike)?,
         TimeToExpiry::new(case.time_to_expiry)?,
-    );
+    )?;
     let market = MarketState::new(
-        Spot::new(case.spot)?,
+        Dollars::new(case.spot)?,
         Volatility::new(case.volatility)?,
         RiskFreeRate::new(case.rate)?,
-    );
+    )?;
     Ok((option, market))
 }
 
@@ -345,9 +345,5 @@ fn find(name: &str) -> Option<&'static EdgeCase> {
 
 /// The same contract with no time left.
 fn expiring_now(option: &EuropeanOption) -> Result<EuropeanOption, DomainError> {
-    Ok(EuropeanOption::new(
-        option.kind(),
-        option.strike(),
-        TimeToExpiry::new(0.0)?,
-    ))
+    EuropeanOption::new(option.kind(), option.strike(), TimeToExpiry::new(0.0)?)
 }

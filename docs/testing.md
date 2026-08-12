@@ -18,7 +18,7 @@ telling you the item should be public or the test should be a unit test in
 
 | File                        | Claims it makes                                              | Tolerance                    | Runs today |
 | --------------------------- | ------------------------------------------------------------ | ---------------------------- | ---------- |
-| `unit_domain.rs`            | Smart constructors accept and reject the right values         | none, `matches!` on variants | yes        |
+| `unit_domain.rs`            | Smart constructors accept and reject the right values; `Dollars` arithmetic | none, `matches!` on variants | yes        |
 | `unit_tolerance.rs`         | The comparison vocabulary itself behaves                      | none                         | yes        |
 | `properties.rs`             | Invariants over every generated contract and market           | `Absolute`, scaled           | one of nine |
 | `numerical.rs`              | Behaviour at the corners of the parameter space               | `Absolute`, `Relative`       | one of six |
