@@ -26,8 +26,7 @@ use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use hardweary::domain::{
-    Dollars, DomainError, EuropeanOption, MarketState, OptionKind, RiskFreeRate, TimeToExpiry,
-    Volatility,
+    Dollars, DomainError, EuropeanOption, MarketState, OptionKind, Rate, Volatility, Years,
 };
 use hardweary::models::black_scholes;
 
@@ -40,7 +39,7 @@ struct Scenario {
     strike: f64,
     volatility: f64,
     rate: f64,
-    time_to_expiry: f64,
+    until_expiry: f64,
 }
 
 /// The parameter sets both benchmark groups sweep over.
@@ -52,7 +51,7 @@ const SCENARIOS: [Scenario; 5] = [
         strike: 100.0,
         volatility: 0.2,
         rate: 0.03,
-        time_to_expiry: 1.0,
+        until_expiry: 1.0,
     },
     Scenario {
         name: "deep_in_the_money_call",
@@ -61,7 +60,7 @@ const SCENARIOS: [Scenario; 5] = [
         strike: 50.0,
         volatility: 0.2,
         rate: 0.03,
-        time_to_expiry: 1.0,
+        until_expiry: 1.0,
     },
     Scenario {
         name: "deep_out_of_the_money_call",
@@ -70,7 +69,7 @@ const SCENARIOS: [Scenario; 5] = [
         strike: 200.0,
         volatility: 0.2,
         rate: 0.03,
-        time_to_expiry: 1.0,
+        until_expiry: 1.0,
     },
     Scenario {
         name: "near_expiry_put",
@@ -79,7 +78,7 @@ const SCENARIOS: [Scenario; 5] = [
         strike: 100.0,
         volatility: 0.2,
         rate: 0.03,
-        time_to_expiry: 0.001,
+        until_expiry: 0.001,
     },
     Scenario {
         name: "high_volatility_put",
@@ -88,7 +87,7 @@ const SCENARIOS: [Scenario; 5] = [
         strike: 120.0,
         volatility: 1.5,
         rate: 0.03,
-        time_to_expiry: 2.0,
+        until_expiry: 2.0,
     },
 ];
 
@@ -136,12 +135,12 @@ fn build(scenario: &Scenario) -> Result<(EuropeanOption, MarketState), DomainErr
     let option = EuropeanOption::new(
         scenario.kind,
         Dollars::new(scenario.strike)?,
-        TimeToExpiry::new(scenario.time_to_expiry)?,
+        Years::new(scenario.until_expiry)?,
     )?;
     let market = MarketState::new(
         Dollars::new(scenario.spot)?,
         Volatility::new(scenario.volatility)?,
-        RiskFreeRate::new(scenario.rate)?,
+        Rate::new(scenario.rate)?,
     )?;
     Ok((option, market))
 }

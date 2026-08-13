@@ -14,7 +14,7 @@
 
 use core::fmt::{Display, Formatter};
 
-use crate::domain::{Dollars, EuropeanOption, MarketState, TimeToExpiry};
+use crate::domain::{Dollars, EuropeanOption, MarketState, Years};
 
 /// How much simulation to do, and with what randomness.
 ///
@@ -107,7 +107,7 @@ impl MonteCarloEstimate {
 /// A source of simulated underlying prices.
 ///
 /// An implementation produces the terminal spots of `config.paths()`
-/// independent paths, evolved from `market.spot()` over `time_to_expiry` in
+/// independent paths, evolved from `market.spot()` over `until_expiry` in
 /// `config.steps()` steps, using a stream of randomness fixed by
 /// `config.seed()`. The values are raw `f64` rather than [`Dollars`] because
 /// this is the hot inner loop and the generator is responsible for keeping them
@@ -127,7 +127,7 @@ pub trait PathGenerator {
     fn terminal_spots(
         &self,
         market: &MarketState,
-        time_to_expiry: TimeToExpiry,
+        until_expiry: Years,
         config: &SimulationConfig,
     ) -> Vec<f64>;
 }

@@ -40,8 +40,7 @@
 
 use hardweary::compute::cpu;
 use hardweary::domain::{
-    Dollars, DomainError, EuropeanOption, MarketState, OptionKind, RiskFreeRate, TimeToExpiry,
-    Volatility,
+    Dollars, DomainError, EuropeanOption, MarketState, OptionKind, Rate, Volatility, Years,
 };
 use hardweary::models::{SimulationConfig, black_scholes};
 use hardweary::statistics::{Moments, moments, standard_error};
@@ -118,9 +117,9 @@ fn generated_standard_normals_have_zero_mean_and_unit_variance() {
 #[ignore = "needs a PathGenerator implementation and theoretical_log_return_moments"]
 fn terminal_log_returns_match_their_theoretical_moments() {
     let (option, market) = build_scenario().expect("the scenario is inside the domain");
-    let log_returns = terminal_log_returns(&market, option.time_to_expiry(), SEED, SAMPLE_COUNT);
+    let log_returns = terminal_log_returns(&market, option.until_expiry(), SEED, SAMPLE_COUNT);
     let observed = moments(&log_returns).expect("a non-empty sample has moments");
-    let expected = theoretical_log_return_moments(&market, option.time_to_expiry());
+    let expected = theoretical_log_return_moments(&market, option.until_expiry());
 
     let count = log_returns.len();
     assert_within(
@@ -221,11 +220,11 @@ fn standard_normal_samples(seed: u64, count: usize) -> Vec<f64> {
 /// names the dependency.
 fn terminal_log_returns(
     market: &MarketState,
-    time_to_expiry: TimeToExpiry,
+    until_expiry: Years,
     seed: u64,
     count: usize,
 ) -> Vec<f64> {
-    todo!("{count} log returns of {market:?} over {time_to_expiry:?} from seed {seed}")
+    todo!("{count} log returns of {market:?} over {until_expiry:?} from seed {seed}")
 }
 
 /// The mean and variance the log return is supposed to have under the model.
@@ -234,8 +233,8 @@ fn terminal_log_returns(
 /// about itself, so it belongs next to the model; a copy of the formula written
 /// in the test file would make the test agree with itself rather than with the
 /// mathematics.
-fn theoretical_log_return_moments(market: &MarketState, time_to_expiry: TimeToExpiry) -> Moments {
-    todo!("theoretical log return moments of {market:?} over {time_to_expiry:?}")
+fn theoretical_log_return_moments(market: &MarketState, until_expiry: Years) -> Moments {
+    todo!("theoretical log return moments of {market:?} over {until_expiry:?}")
 }
 
 /// The standard error of a variance estimate from a normal sample.
@@ -265,15 +264,11 @@ fn assert_within(tolerance: Tolerance, actual: f64, expected: f64) {
 
 /// The contract and market the estimator tests run against.
 fn build_scenario() -> Result<(EuropeanOption, MarketState), DomainError> {
-    let option = EuropeanOption::new(
-        OptionKind::Call,
-        Dollars::new(100.0)?,
-        TimeToExpiry::new(1.0)?,
-    )?;
+    let option = EuropeanOption::new(OptionKind::Call, Dollars::new(100.0)?, Years::new(1.0)?)?;
     let market = MarketState::new(
         Dollars::new(100.0)?,
         Volatility::new(0.2)?,
-        RiskFreeRate::new(0.03)?,
+        Rate::new(0.03)?,
     )?;
     Ok((option, market))
 }

@@ -7,11 +7,27 @@
 //! subject is made of, and would push every calculation down to raw `f64` --
 //! which is where mistakes actually happen. So there is one unit type, and it
 //! knows how to do arithmetic.
+//!
+//! The operators it has are the ones that make dimensional sense. Adding or
+//! subtracting two amounts gives an amount. Scaling by a dimensionless factor
+//! gives an amount. Dividing two amounts cancels the unit and gives a plain
+//! number.
+//!
+//! Multiplying two amounts is deliberately absent, and should stay absent:
+//! dollars times dollars is dollars squared, which is not a thing this domain
+//! has any use for, and an `impl Mul<Dollars> for Dollars` returning `Dollars`
+//! would be a lie that silently swallows a whole class of formula errors. If a
+//! calculation seems to want it, one of the two operands is really a ratio and
+//! should be an `f64`.
+//!
+//! A full type-level unit system would enforce this rather than relying on
+//! which impls happen to exist, but that is a much larger machine than a
+//! single-currency option pricer needs.
 
 use core::iter::Sum;
 use core::ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign};
 
-use super::option::DomainError;
+use super::DomainError;
 
 /// A quantity of dollars.
 ///
@@ -135,6 +151,21 @@ impl Div<f64> for Dollars {
 
     fn div(self, rhs: f64) -> Self {
         Self(self.0 / rhs)
+    }
+}
+
+/// Dividing one cash amount by another cancels the unit, so the result is a
+/// plain number: a spot over a strike is moneyness, and moneyness is a ratio,
+/// not an amount of money. This is the operation `ln(spot / strike)` needs.
+///
+/// Dividing by [`Dollars::ZERO`] yields an infinity, exactly as it would for
+/// the underlying `f64`. A strike cannot be zero -- `EuropeanOption::new`
+/// rejects it -- so the case does not arise on the path that matters.
+impl Div for Dollars {
+    type Output = f64;
+
+    fn div(self, rhs: Self) -> f64 {
+        self.0 / rhs.0
     }
 }
 

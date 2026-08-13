@@ -19,7 +19,7 @@
 
 use hardweary::domain::{
     DiscountFactor, Dollars, DomainError, EuropeanOption, ExerciseStyle, MarketState, OptionKind,
-    Portfolio, Position, Quantity, RiskFreeRate, TimeToExpiry, Volatility,
+    Portfolio, Position, Quantity, Rate, Volatility, Years,
 };
 
 #[test]
@@ -172,15 +172,15 @@ fn dollars_accumulate_in_place() {
 /// dollar amount, so it is the contract's constructor that enforces it.
 #[test]
 fn european_option_rejects_a_non_positive_strike() {
-    let expiry = TimeToExpiry::new(1.0).expect("a positive time to expiry is legal");
+    let until_expiry = Years::new(1.0).expect("a positive time to expiry is legal");
     let negative = Dollars::new(-1.0).expect("a finite negative amount is legal");
 
     assert!(matches!(
-        EuropeanOption::new(OptionKind::Call, Dollars::ZERO, expiry),
+        EuropeanOption::new(OptionKind::Call, Dollars::ZERO, until_expiry),
         Err(DomainError::StrikeNotPositive { .. })
     ));
     assert!(matches!(
-        EuropeanOption::new(OptionKind::Put, negative, expiry),
+        EuropeanOption::new(OptionKind::Put, negative, until_expiry),
         Err(DomainError::StrikeNotPositive { .. })
     ));
 }
@@ -190,7 +190,7 @@ fn european_option_rejects_a_non_positive_strike() {
 #[test]
 fn market_state_rejects_a_non_positive_spot() {
     let volatility = Volatility::new(0.2).expect("an ordinary volatility is legal");
-    let rate = RiskFreeRate::new(0.03).expect("an ordinary rate is legal");
+    let rate = Rate::new(0.03).expect("an ordinary rate is legal");
     let negative = Dollars::new(-0.01).expect("a finite negative amount is legal");
 
     assert!(matches!(
@@ -211,7 +211,7 @@ fn market_state_accepts_the_smallest_positive_spot() {
     let market = MarketState::new(
         spot,
         Volatility::new(0.2).expect("an ordinary volatility is legal"),
-        RiskFreeRate::new(0.03).expect("an ordinary rate is legal"),
+        Rate::new(0.03).expect("an ordinary rate is legal"),
     )
     .expect("the smallest positive f64 is a legal spot");
 
@@ -248,7 +248,7 @@ fn accepts_zero_volatility() {
 #[test]
 fn rejects_rate_below_the_band() {
     assert!(matches!(
-        RiskFreeRate::new(RiskFreeRate::MINIMUM - 0.001),
+        Rate::new(Rate::MINIMUM - 0.001),
         Err(DomainError::RateOutOfBand { .. })
     ));
 }
@@ -256,7 +256,7 @@ fn rejects_rate_below_the_band() {
 #[test]
 fn rejects_rate_above_the_band() {
     assert!(matches!(
-        RiskFreeRate::new(RiskFreeRate::MAXIMUM + 0.001),
+        Rate::new(Rate::MAXIMUM + 0.001),
         Err(DomainError::RateOutOfBand { .. })
     ));
 }
@@ -264,7 +264,7 @@ fn rejects_rate_above_the_band() {
 #[test]
 fn rejects_non_finite_rate() {
     assert!(matches!(
-        RiskFreeRate::new(f64::NAN),
+        Rate::new(f64::NAN),
         Err(DomainError::NotFinite {
             field: "risk-free rate",
             ..
@@ -277,29 +277,29 @@ fn rejects_non_finite_rate() {
 /// else.
 #[test]
 fn accepts_the_rate_band_boundaries() {
-    assert!(RiskFreeRate::new(RiskFreeRate::MINIMUM).is_ok());
-    assert!(RiskFreeRate::new(RiskFreeRate::MAXIMUM).is_ok());
+    assert!(Rate::new(Rate::MINIMUM).is_ok());
+    assert!(Rate::new(Rate::MAXIMUM).is_ok());
 }
 
 /// Negative policy rates are real, so the lower bound sits well below zero
 /// rather than at it.
 #[test]
 fn accepts_a_negative_rate_inside_the_band() {
-    assert!(RiskFreeRate::new(-0.05).is_ok());
+    assert!(Rate::new(-0.05).is_ok());
 }
 
 #[test]
-fn rejects_negative_time_to_expiry() {
+fn rejects_negative_years() {
     assert!(matches!(
-        TimeToExpiry::new(-0.0001),
-        Err(DomainError::TimeToExpiryNegative { .. })
+        Years::new(-0.0001),
+        Err(DomainError::YearsNegative { .. })
     ));
 }
 
 #[test]
-fn rejects_non_finite_time_to_expiry() {
+fn rejects_non_finite_years() {
     assert!(matches!(
-        TimeToExpiry::new(f64::INFINITY),
+        Years::new(f64::INFINITY),
         Err(DomainError::NotFinite {
             field: "time to expiry",
             ..
@@ -310,8 +310,8 @@ fn rejects_non_finite_time_to_expiry() {
 /// A contract expiring now is the case where a price must collapse to the
 /// payoff, so zero has to be representable for that identity to be assertable.
 #[test]
-fn accepts_zero_time_to_expiry() {
-    assert!(TimeToExpiry::new(0.0).is_ok());
+fn accepts_zero_years() {
+    assert!(Years::new(0.0).is_ok());
 }
 
 #[test]
@@ -407,12 +407,12 @@ fn accepts_a_market_at_the_legal_boundaries() {
     let market = MarketState::new(
         Dollars::new(1.0).expect("a finite amount is legal"),
         Volatility::new(0.0).expect("zero volatility is legal"),
-        RiskFreeRate::new(RiskFreeRate::MINIMUM).expect("the band boundary is legal"),
+        Rate::new(Rate::MINIMUM).expect("the band boundary is legal"),
     )
     .expect("a positive spot is a legal market");
     assert!(market.spot() > Dollars::ZERO);
     assert!(Volatility::new(market.volatility().get()).is_ok());
-    assert!(RiskFreeRate::new(market.risk_free_rate().get()).is_ok());
+    assert!(Rate::new(market.risk_free().get()).is_ok());
 }
 
 /// Builds a contract from raw numbers.
@@ -422,11 +422,7 @@ fn accepts_a_market_at_the_legal_boundaries() {
 fn build_option(
     kind: OptionKind,
     strike: f64,
-    time_to_expiry: f64,
+    until_expiry: f64,
 ) -> Result<EuropeanOption, DomainError> {
-    EuropeanOption::new(
-        kind,
-        Dollars::new(strike)?,
-        TimeToExpiry::new(time_to_expiry)?,
-    )
+    EuropeanOption::new(kind, Dollars::new(strike)?, Years::new(until_expiry)?)
 }

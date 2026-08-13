@@ -15,9 +15,7 @@ use core::ops::RangeInclusive;
 
 use proptest::prelude::{Just, Strategy, prop_oneof};
 
-use crate::domain::{
-    Dollars, EuropeanOption, MarketState, OptionKind, RiskFreeRate, TimeToExpiry, Volatility,
-};
+use crate::domain::{Dollars, EuropeanOption, MarketState, OptionKind, Rate, Volatility, Years};
 
 /// The bounds every generated value is drawn from.
 ///
@@ -36,7 +34,7 @@ pub struct InputRanges {
     /// The risk-free rates to draw from, as fractions.
     pub rate: RangeInclusive<f64>,
     /// The times to expiry to draw from, in years.
-    pub time_to_expiry: RangeInclusive<f64>,
+    pub until_expiry: RangeInclusive<f64>,
 }
 
 impl Default for InputRanges {
@@ -46,7 +44,7 @@ impl Default for InputRanges {
             strike: 1.0..=1_000.0,
             volatility: 0.01..=2.0,
             rate: -0.05..=0.25,
-            time_to_expiry: 0.01..=5.0,
+            until_expiry: 0.01..=5.0,
         }
     }
 }
@@ -85,22 +83,22 @@ pub fn volatility(ranges: &InputRanges) -> impl Strategy<Value = Volatility> {
 }
 
 /// Risk-free rates drawn from `ranges`.
-pub fn risk_free_rate(ranges: &InputRanges) -> impl Strategy<Value = RiskFreeRate> {
+pub fn risk_free(ranges: &InputRanges) -> impl Strategy<Value = Rate> {
     ranges
         .rate
         .clone()
         .prop_filter_map("risk-free rate outside its domain", |value| {
-            RiskFreeRate::new(value).ok()
+            Rate::new(value).ok()
         })
 }
 
 /// Times to expiry drawn from `ranges`.
-pub fn time_to_expiry(ranges: &InputRanges) -> impl Strategy<Value = TimeToExpiry> {
+pub fn until_expiry(ranges: &InputRanges) -> impl Strategy<Value = Years> {
     ranges
-        .time_to_expiry
+        .until_expiry
         .clone()
         .prop_filter_map("time to expiry outside its domain", |value| {
-            TimeToExpiry::new(value).ok()
+            Years::new(value).ok()
         })
 }
 
@@ -115,10 +113,10 @@ pub fn option_kind() -> impl Strategy<Value = OptionKind> {
 /// unwrapped, so an [`InputRanges`] that reaches below a legal strike narrows
 /// the search instead of failing the run.
 pub fn european_option(ranges: &InputRanges) -> impl Strategy<Value = EuropeanOption> {
-    (option_kind(), strike(ranges), time_to_expiry(ranges)).prop_filter_map(
+    (option_kind(), strike(ranges), until_expiry(ranges)).prop_filter_map(
         "contract outside its domain",
-        |(kind, strike_value, time_to_expiry_value)| {
-            EuropeanOption::new(kind, strike_value, time_to_expiry_value).ok()
+        |(kind, strike_value, until_expiry_value)| {
+            EuropeanOption::new(kind, strike_value, until_expiry_value).ok()
         },
     )
 }
@@ -128,7 +126,7 @@ pub fn european_option(ranges: &InputRanges) -> impl Strategy<Value = EuropeanOp
 /// A draw whose spot is not strictly positive is rejected on the same terms as
 /// in [`european_option`].
 pub fn market_state(ranges: &InputRanges) -> impl Strategy<Value = MarketState> {
-    (spot(ranges), volatility(ranges), risk_free_rate(ranges)).prop_filter_map(
+    (spot(ranges), volatility(ranges), risk_free(ranges)).prop_filter_map(
         "market outside its domain",
         |(spot_value, volatility_value, rate_value)| {
             MarketState::new(spot_value, volatility_value, rate_value).ok()

@@ -5,7 +5,8 @@
 //! and no valuation logic at all. Valuing a portfolio means choosing a pricing
 //! model, and that choice belongs to the caller rather than to the container.
 
-use crate::domain::option::{DomainError, EuropeanOption};
+use super::DomainError;
+use super::option::EuropeanOption;
 
 /// A signed number of contracts: finite.
 ///

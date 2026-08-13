@@ -20,7 +20,11 @@ What is already here, because it is plumbing rather than exercise:
 
 - the domain newtypes and their validation, including `domain::Dollars` -- the
   single cash unit that spot prices, strikes, premiums and payoffs all share,
-  with the infallible arithmetic the pricing code is written in
+  with the infallible arithmetic the pricing code is written in. Every one of
+  them names a unit and nothing else: `Rate` is a continuously compounded
+  annual fraction, `Years` is a span of time, and the role a value plays is
+  carried by the field or argument name -- `market.risk_free()`,
+  `option.until_expiry()`
 - the tolerance vocabulary in `testing::tolerance`
 - the proptest generators in `testing::strategies`
 - the CubeCL smoke-test kernel in `compute::smoke_test`, which adds two slices
@@ -192,7 +196,7 @@ build error. Pick one per target.
 | `src/domain/`         | Validated scalars, contracts, market state, portfolio    |
 | `src/models/`         | The analytic model and the Monte Carlo estimator         |
 | `src/compute/`        | CPU and GPU execution, plus the CubeCL smoke test        |
-| `src/statistics/`     | Sample moments and standard error                        |
+| `src/statistics.rs`   | Sample moments and standard error                        |
 | `src/testing/`        | Tolerance vocabulary and proptest generators             |
 | `tests/`              | Integration tests, one crate per file                    |
 | `benches/`            | Criterion benchmarks                                     |

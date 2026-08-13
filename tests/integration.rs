@@ -18,7 +18,7 @@
 use hardweary::compute::cpu;
 use hardweary::domain::{
     Dollars, DomainError, EuropeanOption, MarketState, OptionKind, Portfolio, Position, Quantity,
-    RiskFreeRate, TimeToExpiry, Volatility,
+    Rate, Volatility, Years,
 };
 use hardweary::models::{SimulationConfig, black_scholes};
 use hardweary::testing::tolerance::Tolerance;
@@ -75,7 +75,6 @@ fn the_full_pricing_workflow_agrees_with_the_analytic_model() {
 /// This is the smallest test that would catch a `Portfolio` that quietly started
 /// combining legs, which would silently change every risk number downstream.
 #[test]
-#[ignore = "needs models::black_scholes::price"]
 fn a_hedged_portfolio_values_to_zero_leg_by_leg() {
     let (option, market) = build_scenario().expect("the scenario is inside the domain");
     let long = Quantity::new(1.0).expect("a finite quantity is legal");
@@ -139,15 +138,11 @@ fn the_gpu_round_trip_adds_two_slices_element_wise() {
 
 /// The contract and market the workflow runs against.
 fn build_scenario() -> Result<(EuropeanOption, MarketState), DomainError> {
-    let option = EuropeanOption::new(
-        OptionKind::Call,
-        Dollars::new(100.0)?,
-        TimeToExpiry::new(1.0)?,
-    )?;
+    let option = EuropeanOption::new(OptionKind::Call, Dollars::new(100.0)?, Years::new(1.0)?)?;
     let market = MarketState::new(
         Dollars::new(100.0)?,
         Volatility::new(0.2)?,
-        RiskFreeRate::new(0.03)?,
+        Rate::new(0.03)?,
     )?;
     Ok((option, market))
 }

@@ -25,7 +25,7 @@
 //! the module docs of `compute::gpu`. Nothing here asserts equality between a
 //! CPU number and a GPU number.
 
-use hardweary::domain::{Dollars, DomainError, EuropeanOption, OptionKind, TimeToExpiry};
+use hardweary::domain::{Dollars, DomainError, EuropeanOption, OptionKind, Years};
 use hardweary::statistics::moments;
 use hardweary::testing::tolerance::Tolerance;
 
@@ -34,7 +34,7 @@ use cubecl::wgpu::{WgpuDevice, WgpuRuntime};
 #[cfg(feature = "gpu")]
 use hardweary::compute::{cpu, gpu};
 #[cfg(feature = "gpu")]
-use hardweary::domain::{MarketState, RiskFreeRate, Volatility};
+use hardweary::domain::{MarketState, Rate, Volatility};
 #[cfg(feature = "gpu")]
 use hardweary::models::SimulationConfig;
 
@@ -273,7 +273,7 @@ fn build_option() -> Result<EuropeanOption, DomainError> {
     EuropeanOption::new(
         FIXTURE_KIND,
         Dollars::new(FIXTURE_STRIKE)?,
-        TimeToExpiry::new(1.0)?,
+        Years::new(1.0)?,
     )
 }
 
@@ -283,7 +283,7 @@ fn build_market(volatility: f64) -> Result<MarketState, DomainError> {
     MarketState::new(
         Dollars::new(FIXTURE_STRIKE)?,
         Volatility::new(volatility)?,
-        RiskFreeRate::new(0.03)?,
+        Rate::new(0.03)?,
     )
 }
 

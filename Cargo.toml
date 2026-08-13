@@ -17,6 +17,7 @@ tracing = "0.1.44"
 # pinned exactly. Backends are opt-in: the default build has no GPU dependency
 # at all, so `cargo test` works on any machine.
 cubecl = { version = "=0.10.0", optional = true }
+libm = "0.2.16"
 
 [dev-dependencies]
 approx = "0.5.1"

@@ -33,14 +33,19 @@ land first. Mocks must not accidentally constitute an implementation.
 
 The remaining invariants follow from the numerics rather than from taste:
 
-- **Cash amounts share one unit type.** Spot prices, strikes, premiums and
-  payoffs are all `domain::Dollars`, which carries full infallible arithmetic;
-  negative amounts are legal, because an intermediate that crosses zero is a
-  real cash figure. The role is carried by the field or argument name, not by a
-  second cash newtype. `Volatility`, `RiskFreeRate`, `TimeToExpiry`, `Quantity`
-  and `DiscountFactor` stay separate types because they carry different units.
-  Positivity claims about a *spot* or a *strike* belong to `MarketState::new`
-  and `EuropeanOption::new`, which is why both are fallible.
+- **The type carries the unit; the name carries the role.** Spot prices,
+  strikes, premiums and payoffs are all `domain::Dollars`, which carries full
+  infallible arithmetic; negative amounts are legal, because an intermediate
+  that crosses zero is a real cash figure. Which of those amounts you are
+  looking at is told by the field or argument name, not by a second cash
+  newtype -- that is why the cash types collapsed into one. The same rule
+  renamed the two types that had baked a role into the type name: `Rate` is a
+  continuously compounded annual fraction and `Years` is a span of time, and
+  the roles they usually play live in the names `MarketState::risk_free` and
+  `EuropeanOption::until_expiry`. `Volatility`, `Rate`, `Years`, `Quantity` and
+  `DiscountFactor` stay separate types because they carry genuinely different
+  units. Positivity claims about a *spot* or a *strike* belong to
+  `MarketState::new` and `EuropeanOption::new`, which is why both are fallible.
 - **The CPU reference path is `f64`; the GPU path is `f32`.** CubeCL's Metal
   backend registers only f16/bf16/f32, and WGSL has no f64 at all, so on Apple
   Silicon there is no f64 escape hatch. Every CPU/GPU comparison is therefore

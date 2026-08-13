@@ -34,8 +34,7 @@ use std::hint::black_box;
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use hardweary::compute::cpu;
 use hardweary::domain::{
-    Dollars, DomainError, EuropeanOption, MarketState, OptionKind, RiskFreeRate, TimeToExpiry,
-    Volatility,
+    Dollars, DomainError, EuropeanOption, MarketState, OptionKind, Rate, Volatility, Years,
 };
 use hardweary::models::SimulationConfig;
 
@@ -123,15 +122,11 @@ fn path_count_sweep(criterion: &mut Criterion) {
 /// has the most variance to fight, and therefore the case where a
 /// variance-reduction scheme would show up first.
 fn build_scenario() -> Result<(EuropeanOption, MarketState), DomainError> {
-    let option = EuropeanOption::new(
-        OptionKind::Call,
-        Dollars::new(100.0)?,
-        TimeToExpiry::new(1.0)?,
-    )?;
+    let option = EuropeanOption::new(OptionKind::Call, Dollars::new(100.0)?, Years::new(1.0)?)?;
     let market = MarketState::new(
         Dollars::new(100.0)?,
         Volatility::new(0.2)?,
-        RiskFreeRate::new(0.03)?,
+        Rate::new(0.03)?,
     )?;
     Ok((option, market))
 }

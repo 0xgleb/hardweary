@@ -7,7 +7,7 @@
 //!
 //! Everything here is `f64` and runs on the CPU.
 
-use crate::domain::{Dollars, EuropeanOption, MarketState};
+use crate::domain::{Dollars, EuropeanOption, MarketState, OptionKind, Rate, Volatility, Years};
 
 /// The analytic price of a European option under the model's assumptions.
 ///
@@ -22,7 +22,59 @@ use crate::domain::{Dollars, EuropeanOption, MarketState};
 /// the current spot; and call and put prices at the same strike and expiry are
 /// linked by a no-arbitrage relation that holds to machine precision.
 pub fn price(option: &EuropeanOption, market: &MarketState) -> Dollars {
-    todo!("closed-form price of {option:?} under {market:?}")
+    // Read through the accessors rather than destructuring: the fields of
+    // `EuropeanOption` and `MarketState` are private to their own modules, so
+    // a pattern like `let EuropeanOption { strike, .. } = option;` cannot see
+    // them from here. Every one of these is `Copy`, so this is a plain read.
+    let strike = option.strike();
+    let until_expiry = option.until_expiry();
+    let spot = market.spot();
+    let volatility = market.volatility();
+    let risk_free = market.risk_free();
+
+    if until_expiry == Years::ZERO {
+        return option.payoff(spot);
+    }
+
+    match option.kind() {
+        OptionKind::Call => call(strike, spot, volatility, risk_free, until_expiry),
+        OptionKind::Put => put(strike, spot, volatility, risk_free, until_expiry),
+    }
+}
+
+fn call(
+    strike: Dollars,
+    spot: Dollars,
+    vol: Volatility,
+    risk_free: Rate,
+    until_expiry: Years,
+) -> Dollars {
+    let d1 = ((spot / strike).ln() + (risk_free + vol.squared() / 2.0) * until_expiry)
+        / vol.over(until_expiry);
+
+    let d2 = d1 - vol.over(until_expiry);
+
+    spot * normal_cdf(d1) - strike * f64::exp(-(risk_free * until_expiry)) * normal_cdf(d2)
+}
+
+fn put(
+    strike: Dollars,
+    spot: Dollars,
+    vol: Volatility,
+    risk_free: Rate,
+    until_expiry: Years,
+) -> Dollars {
+    let d1 = ((spot / strike).ln() + (risk_free + vol.squared() / 2.0) * until_expiry)
+        / vol.over(until_expiry);
+
+    let d2 = d1 - vol.over(until_expiry);
+
+    normal_cdf(-d2) * strike * f64::exp(-(risk_free * until_expiry)) - normal_cdf(-d1) * spot
+}
+
+/// Normal CDF (Cumulative Distribution Function)
+fn normal_cdf(x: f64) -> f64 {
+    f64::midpoint(1.0, libm::erf(x / f64::sqrt(2.0)))
 }
 
 /// The first- and second-order sensitivities of a price to its inputs.

@@ -21,8 +21,7 @@
 
 use hardweary::compute::cpu;
 use hardweary::domain::{
-    Dollars, DomainError, EuropeanOption, MarketState, OptionKind, RiskFreeRate, TimeToExpiry,
-    Volatility,
+    Dollars, DomainError, EuropeanOption, MarketState, OptionKind, Rate, Volatility, Years,
 };
 use hardweary::models::{SimulationConfig, black_scholes};
 use hardweary::testing::tolerance::Tolerance;
@@ -36,7 +35,7 @@ struct EdgeCase {
     strike: f64,
     volatility: f64,
     rate: f64,
-    time_to_expiry: f64,
+    until_expiry: f64,
 }
 
 /// The corners every assertion in this file sweeps over.
@@ -54,7 +53,7 @@ static EDGE_CASES: [EdgeCase; 9] = [
         strike: 100.0,
         volatility: 0.2,
         rate: 0.03,
-        time_to_expiry: 1.0,
+        until_expiry: 1.0,
     },
     EdgeCase {
         name: "near_expiry",
@@ -63,7 +62,7 @@ static EDGE_CASES: [EdgeCase; 9] = [
         strike: 100.0,
         volatility: 0.2,
         rate: 0.03,
-        time_to_expiry: 1e-6,
+        until_expiry: 1e-6,
     },
     EdgeCase {
         name: "expiring_now",
@@ -72,7 +71,7 @@ static EDGE_CASES: [EdgeCase; 9] = [
         strike: 110.0,
         volatility: 0.2,
         rate: 0.03,
-        time_to_expiry: 0.0,
+        until_expiry: 0.0,
     },
     EdgeCase {
         name: "near_zero_volatility",
@@ -81,7 +80,7 @@ static EDGE_CASES: [EdgeCase; 9] = [
         strike: 90.0,
         volatility: 1e-8,
         rate: 0.03,
-        time_to_expiry: 1.0,
+        until_expiry: 1.0,
     },
     EdgeCase {
         name: "zero_volatility",
@@ -90,7 +89,7 @@ static EDGE_CASES: [EdgeCase; 9] = [
         strike: 90.0,
         volatility: 0.0,
         rate: 0.03,
-        time_to_expiry: 1.0,
+        until_expiry: 1.0,
     },
     EdgeCase {
         name: "very_high_volatility",
@@ -99,7 +98,7 @@ static EDGE_CASES: [EdgeCase; 9] = [
         strike: 100.0,
         volatility: 5.0,
         rate: 0.03,
-        time_to_expiry: 1.0,
+        until_expiry: 1.0,
     },
     EdgeCase {
         name: "deep_in_the_money_call",
@@ -108,7 +107,7 @@ static EDGE_CASES: [EdgeCase; 9] = [
         strike: 1.0,
         volatility: 0.2,
         rate: 0.03,
-        time_to_expiry: 1.0,
+        until_expiry: 1.0,
     },
     EdgeCase {
         name: "deep_out_of_the_money_call",
@@ -117,7 +116,7 @@ static EDGE_CASES: [EdgeCase; 9] = [
         strike: 1_000.0,
         volatility: 0.2,
         rate: 0.03,
-        time_to_expiry: 1.0,
+        until_expiry: 1.0,
     },
     EdgeCase {
         name: "very_large_spot_and_strike",
@@ -126,7 +125,7 @@ static EDGE_CASES: [EdgeCase; 9] = [
         strike: 1.1e9,
         volatility: 0.2,
         rate: 0.03,
-        time_to_expiry: 1.0,
+        until_expiry: 1.0,
     },
 ];
 
@@ -328,12 +327,12 @@ fn build(case: &EdgeCase) -> Result<(EuropeanOption, MarketState), DomainError> 
     let option = EuropeanOption::new(
         case.kind,
         Dollars::new(case.strike)?,
-        TimeToExpiry::new(case.time_to_expiry)?,
+        Years::new(case.until_expiry)?,
     )?;
     let market = MarketState::new(
         Dollars::new(case.spot)?,
         Volatility::new(case.volatility)?,
-        RiskFreeRate::new(case.rate)?,
+        Rate::new(case.rate)?,
     )?;
     Ok((option, market))
 }
@@ -345,5 +344,5 @@ fn find(name: &str) -> Option<&'static EdgeCase> {
 
 /// The same contract with no time left.
 fn expiring_now(option: &EuropeanOption) -> Result<EuropeanOption, DomainError> {
-    EuropeanOption::new(option.kind(), option.strike(), TimeToExpiry::new(0.0)?)
+    EuropeanOption::new(option.kind(), option.strike(), Years::ZERO)
 }

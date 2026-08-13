@@ -44,8 +44,7 @@
 
 use hardweary::compute::cpu;
 use hardweary::domain::{
-    Dollars, DomainError, EuropeanOption, MarketState, OptionKind, RiskFreeRate, TimeToExpiry,
-    Volatility,
+    Dollars, DomainError, EuropeanOption, MarketState, OptionKind, Rate, Volatility, Years,
 };
 use hardweary::models::{MonteCarloEstimate, SimulationConfig, black_scholes};
 use hardweary::testing::tolerance::Tolerance;
@@ -298,15 +297,11 @@ fn assert_exactly_equal(actual: f64, expected: f64, quantity: &str) {
 /// estimator to fight, and therefore the case where a backend disagreement shows
 /// up first.
 fn build_scenario() -> Result<(EuropeanOption, MarketState), DomainError> {
-    let option = EuropeanOption::new(
-        OptionKind::Call,
-        Dollars::new(100.0)?,
-        TimeToExpiry::new(1.0)?,
-    )?;
+    let option = EuropeanOption::new(OptionKind::Call, Dollars::new(100.0)?, Years::new(1.0)?)?;
     let market = MarketState::new(
         Dollars::new(100.0)?,
         Volatility::new(0.2)?,
-        RiskFreeRate::new(0.03)?,
+        Rate::new(0.03)?,
     )?;
     Ok((option, market))
 }

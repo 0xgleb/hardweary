@@ -27,8 +27,8 @@
 //! record of a bug that has already been found once.
 
 use hardweary::domain::{
-    Dollars, DomainError, EuropeanOption, ExerciseStyle, MarketState, OptionKind, RiskFreeRate,
-    TimeToExpiry, Volatility, discount_factor,
+    Dollars, DomainError, EuropeanOption, ExerciseStyle, MarketState, OptionKind, Rate, Volatility,
+    Years,
 };
 use hardweary::models::black_scholes;
 use hardweary::testing::strategies;
@@ -60,15 +60,15 @@ proptest! {
         prop_assert!(MarketState::new(
             market.spot(),
             market.volatility(),
-            market.risk_free_rate()
+            market.risk_free()
         )
         .is_ok());
         prop_assert!(
-            EuropeanOption::new(option.kind(), option.strike(), option.time_to_expiry()).is_ok()
+            EuropeanOption::new(option.kind(), option.strike(), option.until_expiry()).is_ok()
         );
         prop_assert!(Volatility::new(market.volatility().get()).is_ok());
-        prop_assert!(RiskFreeRate::new(market.risk_free_rate().get()).is_ok());
-        prop_assert!(TimeToExpiry::new(option.time_to_expiry().get()).is_ok());
+        prop_assert!(Rate::new(market.risk_free().get()).is_ok());
+        prop_assert!(Years::new(option.until_expiry().get()).is_ok());
         prop_assert_eq!(option.exercise_style(), ExerciseStyle::European);
     }
 
@@ -81,7 +81,6 @@ proptest! {
     /// stands between a sign error in the formula and a call that is worth less
     /// than nothing; this property is the only thing that does.
     #[test]
-    #[ignore = "needs models::black_scholes::price"]
     fn call_price_is_never_negative(
         (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
     ) {
@@ -91,7 +90,6 @@ proptest! {
     }
 
     #[test]
-    #[ignore = "needs models::black_scholes::price"]
     fn put_price_is_never_negative(
         (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
     ) {
@@ -103,7 +101,6 @@ proptest! {
     /// A call can never be worth more than the asset it lets you buy: owning
     /// the underlying outright dominates the right to buy it.
     #[test]
-    #[ignore = "needs models::black_scholes::price"]
     fn call_price_never_exceeds_spot(
         (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
     ) {
@@ -119,7 +116,6 @@ proptest! {
     /// A call gets more valuable as the underlying rises. Non-strict, because
     /// far enough out of the money the price is zero on both sides.
     #[test]
-    #[ignore = "needs models::black_scholes::price"]
     fn call_price_is_nondecreasing_in_spot(
         (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
         other_spot in strategies::spot(&strategies::InputRanges::default()),
@@ -137,7 +133,6 @@ proptest! {
 
     /// The mirror image: a put gets less valuable as the underlying rises.
     #[test]
-    #[ignore = "needs models::black_scholes::price"]
     fn put_price_is_nonincreasing_in_spot(
         (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
         other_spot in strategies::spot(&strategies::InputRanges::default()),
@@ -156,7 +151,6 @@ proptest! {
     /// More uncertainty is worth more to the holder of either kind, because the
     /// downside is already capped at losing the premium.
     #[test]
-    #[ignore = "needs models::black_scholes::price"]
     fn call_price_is_nondecreasing_in_volatility(
         (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
         other_volatility in strategies::volatility(&strategies::InputRanges::default()),
@@ -173,7 +167,6 @@ proptest! {
     }
 
     #[test]
-    #[ignore = "needs models::black_scholes::price"]
     fn put_price_is_nondecreasing_in_volatility(
         (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
         other_volatility in strategies::volatility(&strategies::InputRanges::default()),
@@ -195,7 +188,6 @@ proptest! {
     /// Monte Carlo path is averaged over, so a disagreement here means one of
     /// the two is wrong about what the contract is.
     #[test]
-    #[ignore = "needs models::black_scholes::price and EuropeanOption::payoff"]
     fn price_at_expiry_equals_intrinsic_payoff(
         (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
     ) {
@@ -218,7 +210,6 @@ proptest! {
     /// legitimately cancel to near zero at the money, where a relative budget
     /// would silently demand exactness.
     #[test]
-    #[ignore = "needs models::black_scholes::price and domain::discount_factor"]
     fn put_call_parity_holds(
         (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
     ) {
@@ -226,10 +217,9 @@ proptest! {
         let put = as_put(&option).expect("relabelling a legal contract keeps it legal");
         let call_price = black_scholes::price(&call, &market);
         let put_price = black_scholes::price(&put, &market);
-        let discount = discount_factor(market.risk_free_rate(), option.time_to_expiry());
 
         let option_gap = (call_price - put_price).get();
-        let forward_gap = (market.spot() - option.strike() * discount).get();
+        let forward_gap = (market.spot() - discounted_strike(&option, &market)).get();
 
         let tolerance = Tolerance::Absolute(intrinsic_budget(&market));
         prop_assert!(
@@ -238,6 +228,56 @@ proptest! {
             description = tolerance.describe_mismatch(option_gap, forward_gap)
         );
     }
+
+    /// A call is worth at least what you would make by exercising it against
+    /// the forward: buying the call and lending the discounted strike dominates
+    /// holding the underlying, so anything less is free money.
+    ///
+    /// This is the property that a stub cannot fake. Every other price
+    /// property in this file constrains the *shape* of the surface -- signs,
+    /// bounds, monotonicity -- and a pricer that returns zero everywhere
+    /// satisfies all of them, because zero is non-negative, below the spot, and
+    /// perfectly monotonic. This one constrains the *level*, and zero fails it
+    /// the moment the contract is in the money against the forward.
+    #[test]
+    fn call_price_is_at_least_its_discounted_intrinsic_value(
+        (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
+    ) {
+        let call = as_call(&option).expect("relabelling a legal contract keeps it legal");
+        let price = black_scholes::price(&call, &market);
+        let floor = (market.spot() - discounted_strike(&option, &market)).max(Dollars::ZERO);
+
+        prop_assert!(
+            price.get() >= floor.get() - intrinsic_budget(&market),
+            "a call worth {price:?} fell below its no-arbitrage floor of {floor:?}"
+        );
+    }
+
+    /// The mirror bound for a put: lending the spot and buying the put dominates
+    /// holding the discounted strike.
+    #[test]
+    fn put_price_is_at_least_its_discounted_intrinsic_value(
+        (option, market) in strategies::european_option_and_market(&strategies::InputRanges::default()),
+    ) {
+        let put = as_put(&option).expect("relabelling a legal contract keeps it legal");
+        let price = black_scholes::price(&put, &market);
+        let floor = (discounted_strike(&option, &market) - market.spot()).max(Dollars::ZERO);
+
+        prop_assert!(
+            price.get() >= floor.get() - intrinsic_budget(&market),
+            "a put worth {price:?} fell below its no-arbitrage floor of {floor:?}"
+        );
+    }
+}
+
+/// The strike discounted back to today, computed here rather than through
+/// `domain::discount_factor` so that these properties do not wait on it.
+///
+/// Switch this to `option.strike() * discount_factor(market.risk_free(),
+/// option.until_expiry())` once that function exists -- the two must agree, and
+/// having these tests already passing is what will tell you it does.
+fn discounted_strike(option: &EuropeanOption, market: &MarketState) -> Dollars {
+    option.strike() * f64::exp(-(market.risk_free() * option.until_expiry()))
 }
 
 /// The proptest configuration every block in this file shares.
@@ -261,17 +301,17 @@ fn deterministic_config() -> ProptestConfig {
 /// strike comes from a contract that already exists, so the failure branch is
 /// unreachable in practice and the callers say so.
 fn as_call(option: &EuropeanOption) -> Result<EuropeanOption, DomainError> {
-    EuropeanOption::new(OptionKind::Call, option.strike(), option.time_to_expiry())
+    EuropeanOption::new(OptionKind::Call, option.strike(), option.until_expiry())
 }
 
 /// The same contract as a put.
 fn as_put(option: &EuropeanOption) -> Result<EuropeanOption, DomainError> {
-    EuropeanOption::new(OptionKind::Put, option.strike(), option.time_to_expiry())
+    EuropeanOption::new(OptionKind::Put, option.strike(), option.until_expiry())
 }
 
 /// The same contract with no time left.
 fn expiring_now(option: &EuropeanOption) -> Result<EuropeanOption, DomainError> {
-    EuropeanOption::new(option.kind(), option.strike(), TimeToExpiry::new(0.0)?)
+    EuropeanOption::new(option.kind(), option.strike(), Years::ZERO)
 }
 
 /// The market and a copy of it at `other_spot`, returned lower spot first.
@@ -282,7 +322,7 @@ fn order_by_spot(
     market: MarketState,
     other_spot: Dollars,
 ) -> Result<(MarketState, MarketState), DomainError> {
-    let other = MarketState::new(other_spot, market.volatility(), market.risk_free_rate())?;
+    let other = MarketState::new(other_spot, market.volatility(), market.risk_free())?;
     Ok(if other_spot >= market.spot() {
         (market, other)
     } else {
@@ -295,7 +335,7 @@ fn order_by_volatility(
     market: MarketState,
     other_volatility: Volatility,
 ) -> Result<(MarketState, MarketState), DomainError> {
-    let other = MarketState::new(market.spot(), other_volatility, market.risk_free_rate())?;
+    let other = MarketState::new(market.spot(), other_volatility, market.risk_free())?;
     Ok(if other_volatility >= market.volatility() {
         (market, other)
     } else {
