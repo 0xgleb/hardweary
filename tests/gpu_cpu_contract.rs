@@ -142,7 +142,6 @@ fn the_cpu_payoff_is_zero_for_every_path_that_expires_worthless() {
 /// population-versus-sample choice of variance, shows up. Neither is visible in
 /// a price.
 #[test]
-#[ignore = "needs EuropeanOption::payoff and statistics::moments"]
 fn the_cpu_reduction_of_the_fixed_paths_is_well_formed() {
     let payoffs = cpu_payoffs().expect("the fixture is sound");
     let reduced = moments(&payoffs).expect("a non-empty sample has moments");

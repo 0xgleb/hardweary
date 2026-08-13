@@ -68,7 +68,22 @@ impl Moments {
 /// to the spread. A one-sample-at-a-time updating scheme avoids both problems
 /// and is what makes this function trustworthy on a million paths.
 pub fn moments(samples: &[f64]) -> Option<Moments> {
-    todo!("mean and variance of {} samples", samples.len())
+    #[expect(clippy::cast_precision_loss)]
+    let n = samples.len() as f64;
+
+    if n <= 1. {
+        return None;
+    }
+
+    let mean: f64 = samples.iter().copied().sum::<f64>() / n;
+    let variance = samples
+        .iter()
+        .map(|sample| *sample - mean)
+        .map(|diff| diff.powi(2))
+        .sum::<f64>()
+        / n;
+
+    Some(Moments { mean, variance })
 }
 
 /// The standard error of a mean estimated from `sample_count` samples with the
